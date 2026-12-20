@@ -1,5 +1,5 @@
 import { relations } from "drizzle-orm";
-import { boolean, index, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, index, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 // ---------- shared column helpers ----------
 const id = () => uuid("id").primaryKey().defaultRandom();
@@ -26,6 +26,9 @@ export const users = pgTable("users", {
   passwordHash: text("password_hash").notNull(),
   role: text("role", { enum: userRoles }).notNull().default("viewer"),
   status: text("status", { enum: ["active", "invited", "deactivated"] }).notNull().default("active"),
+  // Sign-in lockout (SDS section 8): 5 wrong passwords lock the account for 15 minutes.
+  failedLoginAttempts: integer("failed_login_attempts").notNull().default(0),
+  lockedUntil: timestamp("locked_until", { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -36,6 +39,17 @@ export const sessions = pgTable("sessions", {
   // Only the hash of the cookie token is stored, never the token itself.
   tokenHash: text("token_hash").notNull().unique(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+// Password reset links: single use, valid for 1 hour. Only the hash of the token is stored.
+export const passwordResetTokens = pgTable("password_reset_tokens", {
+  id: id(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });

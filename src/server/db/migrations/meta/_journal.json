@@ -15,6 +15,13 @@
       "when": 1797756121943,
       "tag": "0001_rls_donors",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797766591946,
+      "tag": "0002_auth_lockout_and_reset_tokens",
+      "breakpoints": true
     }
   ]
 }
