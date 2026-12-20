@@ -1,0 +1,77 @@
+import { relations } from "drizzle-orm";
+import { boolean, index, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+
+// ---------- shared column helpers ----------
+const id = () => uuid("id").primaryKey().defaultRandom();
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+const updatedAt = () =>
+  timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date());
+
+// ---------- tables ----------
+export const organizations = pgTable("organizations", {
+  id: id(),
+  name: text("name").notNull(),
+  slug: text("slug").notNull().unique(),
+  tier: text("tier", { enum: ["free", "plus"] }).notNull().default("free"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const userRoles = ["admin", "finance", "fundraiser", "viewer"] as const;
+
+export const users = pgTable("users", {
+  id: id(),
+  organizationId: uuid("organization_id").notNull().references(() => organizations.id),
+  email: text("email").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  role: text("role", { enum: userRoles }).notNull().default("viewer"),
+  status: text("status", { enum: ["active", "invited", "deactivated"] }).notNull().default("active"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const sessions = pgTable("sessions", {
+  id: id(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  // Only the hash of the cookie token is stored, never the token itself.
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const donors = pgTable(
+  "donors",
+  {
+    id: id(),
+    organizationId: uuid("organization_id").notNull().references(() => organizations.id),
+    name: text("name").notNull(),
+    email: text("email"),
+    phone: text("phone"),
+    tags: text("tags").array().notNull().default([]),
+    consentEmail: boolean("consent_email").notNull().default(false),
+    consentSms: boolean("consent_sms").notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("donors_org_email_idx").on(t.organizationId, t.email)],
+);
+
+// ---------- relations (used by db.query.* with `with: { ... }`) ----------
+export const organizationsRelations = relations(organizations, ({ many }) => ({
+  users: many(users),
+  donors: many(donors),
+}));
+
+export const usersRelations = relations(users, ({ one, many }) => ({
+  organization: one(organizations, { fields: [users.organizationId], references: [organizations.id] }),
+  sessions: many(sessions),
+}));
+
+export const sessionsRelations = relations(sessions, ({ one }) => ({
+  user: one(users, { fields: [sessions.userId], references: [users.id] }),
+}));
+
+export const donorsRelations = relations(donors, ({ one }) => ({
+  organization: one(organizations, { fields: [donors.organizationId], references: [organizations.id] }),
+}));
