@@ -15,6 +15,13 @@
       "when": 1797756121943,
       "tag": "0001_rls_donors",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797763433407,
+      "tag": "0002_gigantic_the_watchers",
+      "breakpoints": true
     }
   ]
 }

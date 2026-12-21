@@ -57,10 +57,30 @@ export const donors = pgTable(
   (t) => [index("donors_org_email_idx").on(t.organizationId, t.email)],
 );
 
+export const invitations = pgTable(
+  "invitations",
+  {
+    id: id(),
+    organizationId: uuid("organization_id").notNull().references(() => organizations.id),
+    email: text("email").notNull(),
+    role: text("role", { enum: userRoles }).notNull(),
+    // Only the hash of the link token is stored, never the token itself.
+    tokenHash: text("token_hash").notNull().unique(),
+    invitedBy: uuid("invited_by").references(() => users.id),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("invitations_org_email_idx").on(t.organizationId, t.email)],
+);
+
 // ---------- relations (used by db.query.* with `with: { ... }`) ----------
 export const organizationsRelations = relations(organizations, ({ many }) => ({
   users: many(users),
   donors: many(donors),
+  invitations: many(invitations),
 }));
 
 export const usersRelations = relations(users, ({ one, many }) => ({
@@ -74,4 +94,9 @@ export const sessionsRelations = relations(sessions, ({ one }) => ({
 
 export const donorsRelations = relations(donors, ({ one }) => ({
   organization: one(organizations, { fields: [donors.organizationId], references: [organizations.id] }),
+}));
+
+export const invitationsRelations = relations(invitations, ({ one }) => ({
+  organization: one(organizations, { fields: [invitations.organizationId], references: [organizations.id] }),
+  inviter: one(users, { fields: [invitations.invitedBy], references: [users.id] }),
 }));
