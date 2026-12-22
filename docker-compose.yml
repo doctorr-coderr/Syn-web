@@ -6,8 +6,7 @@ services:
       POSTGRES_PASSWORD: syn_owner
       POSTGRES_DB: syn
     ports:
-     ports:
-       - "${DB_PORT:-5432}:5432"
+      - "${DB_PORT:-5432}:5432"
     volumes:
       - syn_pgdata:/var/lib/postgresql/data
       - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql:ro

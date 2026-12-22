@@ -22,6 +22,13 @@
       "when": 1797766591946,
       "tag": "0002_auth_lockout_and_reset_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797950008499,
+      "tag": "0003_left_captain_america",
+      "breakpoints": true
     }
   ]
 }
