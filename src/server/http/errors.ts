@@ -45,7 +45,7 @@ export class NotFoundError extends AppError {
 }
 
 export class ConflictError extends AppError {
-  constructor(message = "This conflicts with the current state") {
-    super("conflict", 409, message);
+  constructor(message = "This conflicts with the current state", fields: FieldErrors = {}) {
+    super("conflict", 409, message, fields);
   }
 }

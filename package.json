@@ -13,6 +13,7 @@
     "db:seed": "tsx src/server/db/seed.ts"
   },
   "dependencies": {
+    "@node-rs/argon2": "^2.2.2",
     "dotenv": "^18.0.10",
     "drizzle-orm": "^0.45.4",
     "next": "16.5.3",
