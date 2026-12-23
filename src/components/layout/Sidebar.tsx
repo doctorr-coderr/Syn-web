@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import SignOutButton from "./SignOutButton";
 
 type NavItem = { href: string; label: string; plus?: boolean };
 
@@ -17,9 +18,10 @@ const NAV: NavItem[] = [
   { href: "/events", label: "Events", plus: true },
   { href: "/messages", label: "Messages", plus: true },
   { href: "/settings/organisation", label: "Settings" },
+  { href: "/settings/team", label: "Team" },
 ];
 
-export default function Sidebar() {
+export default function Sidebar({ email }: { email?: string }) {
   const pathname = usePathname();
 
   return (
@@ -48,6 +50,14 @@ export default function Sidebar() {
           );
         })}
       </nav>
+      <div className="flex flex-col gap-1 border-t border-lavender px-3 py-4">
+        {email && (
+          <p className="truncate px-3 text-xs text-gray-500" title={email}>
+            {email}
+          </p>
+        )}
+        <SignOutButton />
+      </div>
     </aside>
   );
 }

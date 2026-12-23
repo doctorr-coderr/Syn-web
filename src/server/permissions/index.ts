@@ -1,4 +1,5 @@
 import { userRoles } from "../db/schema";
+import { ForbiddenError, UnauthorizedError } from "../http/errors";
 
 export type Role = (typeof userRoles)[number];
 
@@ -48,15 +49,8 @@ export function can(role: string, action: Action): boolean {
 
 export type Actor = { role: string; status: string } | null | undefined;
 
-export class PermissionError extends Error {
-  constructor(public code: "unauthorized" | "forbidden", message: string) {
-    super(message);
-    this.name = "PermissionError";
-  }
-}
-
 /** Use at the top of every route handler and page: throws unless the user may do `action`. */
 export function assertCan(user: Actor, action: Action): void {
-  if (!user || user.status !== "active") throw new PermissionError("unauthorized", "Sign in to continue");
-  if (!can(user.role, action)) throw new PermissionError("forbidden", "You do not have permission to do this");
+  if (!user || user.status !== "active") throw new UnauthorizedError("Sign in to continue");
+  if (!can(user.role, action)) throw new ForbiddenError();
 }

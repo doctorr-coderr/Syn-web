@@ -3,11 +3,16 @@ export type ApiError = { code: string; message: string; fields: Record<string, s
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: ApiError };
 
 export async function postJson<T = unknown>(url: string, body?: unknown): Promise<ApiResult<T>> {
+  return sendJson<T>("POST", url, body ?? {});
+}
+
+/** Same as postJson for any method (PATCH, DELETE ...). */
+export async function sendJson<T = unknown>(method: string, url: string, body?: unknown): Promise<ApiResult<T>> {
   try {
     const res = await fetch(url, {
-      method: "POST",
+      method,
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(body ?? {}),
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (res.ok) {
       const data = res.status === 204 ? undefined : await res.json();
