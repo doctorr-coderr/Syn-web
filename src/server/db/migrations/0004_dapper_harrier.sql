@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "donors_org_lower_email_uniq" ON "donors" USING btree ("organization_id",lower("email")) WHERE "donors"."email" is not null;

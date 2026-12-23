@@ -29,6 +29,13 @@
       "when": 1797950008499,
       "tag": "0003_left_captain_america",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798028373534,
+      "tag": "0004_dapper_harrier",
+      "breakpoints": true
     }
   ]
 }

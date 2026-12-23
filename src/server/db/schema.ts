@@ -1,5 +1,5 @@
-import { relations } from "drizzle-orm";
-import { boolean, index, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { relations, sql } from "drizzle-orm";
+import { boolean, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 // ---------- shared column helpers ----------
 const id = () => uuid("id").primaryKey().defaultRandom();
@@ -68,7 +68,14 @@ export const donors = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("donors_org_email_idx").on(t.organizationId, t.email)],
+  (t) => [
+    index("donors_org_email_idx").on(t.organizationId, t.email),
+    // One donor per email inside an organisation, whatever the letter case (FR-011).
+    // Donors without an email are not affected.
+    uniqueIndex("donors_org_lower_email_uniq")
+      .on(t.organizationId, sql`lower(${t.email})`)
+      .where(sql`${t.email} is not null`),
+  ],
 );
 
 export const invitations = pgTable(
