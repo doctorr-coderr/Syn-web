@@ -2,7 +2,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { db } from "../db/client";
 import { sessions, userRoles, users } from "../db/schema";
 import type { Role } from "../permissions";
-import { TeamError } from "./errors";
+import { ConflictError, InvalidError, NotFoundError } from "../http/errors";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -23,7 +23,7 @@ async function loadTarget(tx: Tx, organizationId: string, userId: string) {
     .from(users)
     .where(and(eq(users.id, userId), eq(users.organizationId, organizationId)))
     .limit(1);
-  if (!target) throw new TeamError("not_found", "Team member not found");
+  if (!target) throw new NotFoundError("Team member not found");
   return target;
 }
 
@@ -35,12 +35,12 @@ async function assertAnotherActiveAdmin(tx: Tx, organizationId: string, targetId
     .where(and(eq(users.organizationId, organizationId), eq(users.role, "admin"), eq(users.status, "active")))
     .for("update");
   if (admins.every((a) => a.id === targetId)) {
-    throw new TeamError("conflict", "An organisation must keep at least one active admin");
+    throw new ConflictError("An organisation must keep at least one active admin");
   }
 }
 
 export async function changeRole(input: { organizationId: string; userId: string; role: Role }) {
-  if (!userRoles.includes(input.role)) throw new TeamError("invalid", "Choose a valid role", { role: "invalid" });
+  if (!userRoles.includes(input.role)) throw new InvalidError("Choose a valid role", { role: "Choose a valid role" });
   return db.transaction(async (tx) => {
     const target = await loadTarget(tx, input.organizationId, input.userId);
     if (target.role === "admin" && target.status === "active" && input.role !== "admin") {
@@ -57,7 +57,7 @@ export async function changeRole(input: { organizationId: string; userId: string
 
 /** Deactivates the user and ends all their sessions in one transaction. */
 export async function deactivateUser(input: { organizationId: string; actorId: string; userId: string }) {
-  if (input.actorId === input.userId) throw new TeamError("invalid", "You cannot deactivate yourself");
+  if (input.actorId === input.userId) throw new InvalidError("You cannot deactivate yourself");
   return db.transaction(async (tx) => {
     const target = await loadTarget(tx, input.organizationId, input.userId);
     if (target.status === "deactivated") return { id: target.id, status: "deactivated" as const };

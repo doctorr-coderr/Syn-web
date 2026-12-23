@@ -3,10 +3,13 @@ import { eq, inArray } from "drizzle-orm";
 import { db, pool } from "../../src/server/db/client";
 import { invitations, organizations, sessions, users } from "../../src/server/db/schema";
 import {
-  acceptInvitation, createInvitation, hashToken, listPendingInvitations, previewInvitation, revokeInvitation,
+  acceptInvitation, createInvitation, listPendingInvitations, previewInvitation, revokeInvitation,
 } from "../../src/server/team/invitations";
 import { changeRole, deactivateUser, listMembers } from "../../src/server/team/members";
-import { TeamError } from "../../src/server/team/errors";
+import { inviteMember } from "../../src/server/team/invite";
+import { setEmailSender, ConsoleEmailSender, type EmailMessage } from "../../src/server/adapters/email";
+import { AppError } from "../../src/server/http/errors";
+import { hashToken } from "../../src/server/auth/token";
 
 const tag = `team${Date.now()}`;
 const orgIds: string[] = [];
@@ -24,7 +27,7 @@ async function mkUser(orgId: string, role: "admin" | "finance" | "fundraiser" | 
   return u;
 }
 const code = async (p: Promise<unknown>) => {
-  try { await p; return "no error"; } catch (e) { return e instanceof TeamError ? e.code : `other: ${String(e)}`; }
+  try { await p; return "no error"; } catch (e) { return e instanceof AppError ? e.code : `other: ${String(e)}`; }
 };
 
 afterAll(async () => {
@@ -113,6 +116,26 @@ describe("invitations", () => {
     const { token } = await createInvitation({ organizationId: org, invitedBy: admin.id, email: `${tag}-two@example.com`, role: "viewer" });
     const r = await Promise.allSettled([acceptInvitation({ token, passwordHash: "a" }), acceptInvitation({ token, passwordHash: "b" })]);
     expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+  });
+});
+
+describe("inviteMember", () => {
+  it("emails a link that works, and returns the same link to the admin", async () => {
+    const sent: EmailMessage[] = [];
+    setEmailSender({ send: async (m) => void sent.push(m) });
+    try {
+      const org = await mkOrg(); const admin = await mkUser(org, "admin");
+      const email = `${tag}-mail@example.com`;
+      const { invitation, link } = await inviteMember({ organizationId: org, invitedBy: admin.id, email, role: "fundraiser" });
+      expect(sent).toHaveLength(1);
+      expect(sent[0].to).toBe(email);
+      expect(sent[0].text).toContain(link);
+      expect(Object.keys(invitation)).not.toContain("tokenHash");
+      const token = link.split("/invite/")[1];
+      expect(await previewInvitation(token)).toMatchObject({ email, role: "fundraiser" });
+    } finally {
+      setEmailSender(new ConsoleEmailSender());
+    }
   });
 });
 

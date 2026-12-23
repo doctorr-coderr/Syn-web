@@ -1,15 +1,15 @@
-import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import { db } from "../db/client";
 import { invitations, organizations, userRoles, users } from "../db/schema";
 import type { Role } from "../permissions";
-import { TeamError, isUniqueViolation } from "./errors";
+import { generateToken, hashToken } from "../auth/token";
+import { isUniqueViolation } from "../auth/sign-up";
+import { ConflictError, InvalidError, NotFoundError } from "../http/errors";
 
 export const INVITE_DAYS = 7;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const normalizeEmail = (e: string) => e.trim().toLowerCase();
-export const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
 
 const NOT_VALID = "This invitation is invalid or has expired";
 
@@ -20,15 +20,15 @@ export async function createInvitation(input: {
   role: Role;
 }) {
   const email = normalizeEmail(input.email);
-  if (!EMAIL.test(email)) throw new TeamError("invalid", "Enter a valid email address", { email: "invalid" });
-  if (!userRoles.includes(input.role)) throw new TeamError("invalid", "Choose a valid role", { role: "invalid" });
+  if (!EMAIL.test(email)) throw new InvalidError("Enter a valid email address", { email: "Enter a valid email address" });
+  if (!userRoles.includes(input.role)) throw new InvalidError("Choose a valid role", { role: "Choose a valid role" });
 
   // Emails are unique across Syn, so an address that has an account cannot be invited.
   // The message is deliberately vague so it does not reveal who uses Syn.
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
-  if (existing) throw new TeamError("conflict", "This email cannot be invited. It may already have an account.", { email: "conflict" });
+  if (existing) throw new ConflictError("This email cannot be invited. It may already have an account.", { email: "This email cannot be invited" });
 
-  const token = randomBytes(32).toString("base64url");
+  const token = generateToken();
   const invitation = await db.transaction(async (tx) => {
     // A newer invitation replaces any pending one for the same person.
     await tx
@@ -70,13 +70,13 @@ export async function previewInvitation(token: string) {
       gt(invitations.expiresAt, new Date()),
     ))
     .limit(1);
-  if (!row) throw new TeamError("not_found", NOT_VALID);
+  if (!row) throw new NotFoundError(NOT_VALID);
   return row;
 }
 
 /** Creates the user. passwordHash comes from the sign-up track's hashPassword(). */
 export async function acceptInvitation(input: { token: string; passwordHash: string }) {
-  if (!input.passwordHash) throw new TeamError("invalid", "Password is required", { password: "required" });
+  if (!input.passwordHash) throw new InvalidError("Password is required", { password: "Password is required" });
   try {
     return await db.transaction(async (tx) => {
       // Claim the invitation atomically: only one request can win.
@@ -90,7 +90,7 @@ export async function acceptInvitation(input: { token: string; passwordHash: str
           gt(invitations.expiresAt, new Date()),
         ))
         .returning();
-      if (!inv) throw new TeamError("not_found", NOT_VALID);
+      if (!inv) throw new NotFoundError(NOT_VALID);
       const [user] = await tx
         .insert(users)
         .values({
@@ -104,7 +104,7 @@ export async function acceptInvitation(input: { token: string; passwordHash: str
       return user;
     });
   } catch (e) {
-    if (isUniqueViolation(e)) throw new TeamError("conflict", "This email already has an account");
+    if (isUniqueViolation(e)) throw new ConflictError("This email already has an account");
     throw e;
   }
 }
@@ -120,7 +120,7 @@ export async function revokeInvitation(organizationId: string, invitationId: str
       isNull(invitations.revokedAt),
     ))
     .returning({ id: invitations.id });
-  if (rows.length === 0) throw new TeamError("not_found", "Invitation not found");
+  if (rows.length === 0) throw new NotFoundError("Invitation not found");
 }
 
 export async function listPendingInvitations(organizationId: string) {
