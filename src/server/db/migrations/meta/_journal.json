@@ -50,6 +50,20 @@
       "when": 1798093521809,
       "tag": "0006_rls_campaigns",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798098071404,
+      "tag": "0007_gifts",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798098071923,
+      "tag": "0008_rls_gifts",
+      "breakpoints": true
     }
   ]
 }
