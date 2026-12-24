@@ -36,6 +36,20 @@
       "when": 1798028373534,
       "tag": "0004_dapper_harrier",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798093521126,
+      "tag": "0005_campaigns",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798093521809,
+      "tag": "0006_rls_campaigns",
+      "breakpoints": true
     }
   ]
 }

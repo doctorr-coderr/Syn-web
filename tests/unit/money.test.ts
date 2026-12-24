@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCents, parseDollarsToCents } from "../../src/lib/money";
+import { centsToInput, formatCents, parseDollarsToCents } from "../../src/lib/money";
 
 describe("formatCents", () => {
   it.each([
@@ -47,5 +47,16 @@ describe("parseDollarsToCents", () => {
 
   it("rejects amounts too large to hold exactly", () => {
     expect(parseDollarsToCents("999999999999999999")).toBeNull();
+  });
+});
+
+describe("centsToInput", () => {
+  it.each([[0, "0"], [2500, "25"], [1050, "10.50"], [5, "0.05"], [100001, "1000.01"]])("%i -> %s", (cents, text) => {
+    expect(centsToInput(cents)).toBe(text);
+    expect(parseDollarsToCents(text)).toBe(cents); // round trip
+  });
+  it("rejects negatives and fractions", () => {
+    expect(() => centsToInput(-1)).toThrow(RangeError);
+    expect(() => centsToInput(1.5)).toThrow(RangeError);
   });
 });

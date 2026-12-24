@@ -121,3 +121,30 @@ export const invitationsRelations = relations(invitations, ({ one }) => ({
   organization: one(organizations, { fields: [invitations.organizationId], references: [organizations.id] }),
   inviter: one(users, { fields: [invitations.invitedBy], references: [users.id] }),
 }));
+// ---------- campaigns (Phase 3) ----------
+export const campaignStatuses = ["draft", "published", "archived"] as const;
+
+export const campaigns = pgTable(
+  "campaigns",
+  {
+    id: id(),
+    organizationId: uuid("organization_id").notNull().references(() => organizations.id),
+    // Unique across the whole system: it is the public address /c/<slug>.
+    slug: text("slug").notNull().unique(),
+    title: text("title").notNull(),
+    story: text("story").notNull().default(""),
+    // Money is integer cents. 0 means "no goal".
+    goalCents: integer("goal_cents").notNull().default(0),
+    suggestedAmountsCents: integer("suggested_amounts_cents").array().notNull().default([]),
+    allowCoverFees: boolean("allow_cover_fees").notNull().default(true),
+    status: text("status", { enum: campaignStatuses }).notNull().default("draft"),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("campaigns_org_idx").on(t.organizationId, t.status)],
+);
+
+export const campaignsRelations = relations(campaigns, ({ one }) => ({
+  organization: one(organizations, { fields: [campaigns.organizationId], references: [organizations.id] }),
+}));
