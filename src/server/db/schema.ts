@@ -1,5 +1,5 @@
 import { relations, sql } from "drizzle-orm";
-import { boolean, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, date, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 // ---------- shared column helpers ----------
 const id = () => uuid("id").primaryKey().defaultRandom();
@@ -13,6 +13,10 @@ export const organizations = pgTable("organizations", {
   name: text("name").notNull(),
   slug: text("slug").notNull().unique(),
   tier: text("tier", { enum: ["free", "plus"] }).notNull().default("free"),
+  // Stripe Connect (SDS D-04): the organisation's own connected account. Set when it connects (Phase 4).
+  stripeAccountId: text("stripe_account_id").unique(),
+  // Set only by the account.updated webhook, never by the browser.
+  stripeChargesEnabled: boolean("stripe_charges_enabled").notNull().default(false),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -147,4 +151,71 @@ export const campaigns = pgTable(
 
 export const campaignsRelations = relations(campaigns, ({ one }) => ({
   organization: one(organizations, { fields: [campaigns.organizationId], references: [organizations.id] }),
+}));
+
+// ---------- gifts and Stripe events (Phase 4) ----------
+export const giftStatuses = ["pending", "succeeded", "failed", "expired", "refunded", "voided"] as const;
+export const giftSources = ["online", "offline", "imported"] as const;
+export const giftMethods = ["cash", "cheque", "zelle", "bank_transfer", "other"] as const;
+
+// One table for every gift: online, offline and imported (SDS 5.1). A gift is never deleted:
+// voiding sets voided_at and void_reason. All money is integer cents (SDS D-06).
+export const gifts = pgTable(
+  "gifts",
+  {
+    id: id(),
+    organizationId: uuid("organization_id").notNull().references(() => organizations.id),
+    // Empty until the donor is known (an online gift gets its donor when the webhook confirms payment).
+    donorId: uuid("donor_id").references(() => donors.id),
+    campaignId: uuid("campaign_id").references(() => campaigns.id),
+    // The gift itself: what the organisation is meant to receive, before fees.
+    amountCents: integer("amount_cents").notNull(),
+    currency: text("currency").notNull().default("usd"),
+    status: text("status", { enum: giftStatuses }).notNull().default("pending"),
+    source: text("source", { enum: giftSources }).notNull(),
+    // Offline gifts only.
+    method: text("method", { enum: giftMethods }),
+    receivedOn: date("received_on"),
+    note: text("note"),
+    // Online gifts only. charge_cents is what the donor pays (more than amount_cents if they cover fees).
+    coverFees: boolean("cover_fees").notNull().default(false),
+    chargeCents: integer("charge_cents"),
+    feePlatformCents: integer("fee_platform_cents").notNull().default(0),
+    // Estimate at checkout, replaced by the real Stripe fee when the webhook confirms payment.
+    feeProcessingCents: integer("fee_processing_cents").notNull().default(0),
+    feeProcessingFinal: boolean("fee_processing_final").notNull().default(false),
+    stripeCheckoutSession: text("stripe_checkout_session").unique(),
+    stripePaymentIntent: text("stripe_payment_intent").unique(),
+    stripeInvoice: text("stripe_invoice").unique(),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    voidedAt: timestamp("voided_at", { withTimezone: true }),
+    voidReason: text("void_reason"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("gifts_org_created_idx").on(t.organizationId, t.createdAt),
+    index("gifts_org_donor_idx").on(t.organizationId, t.donorId),
+    index("gifts_org_campaign_idx").on(t.organizationId, t.campaignId),
+    check("gifts_amount_positive", sql`${t.amountCents} > 0`),
+    check("gifts_fees_not_negative", sql`${t.feePlatformCents} >= 0 and ${t.feeProcessingCents} >= 0`),
+  ],
+);
+
+// Every Stripe event we have handled. The unique event_id is what makes webhooks safe to repeat
+// (SDS 6.4). Not tenant data, so no organization_id and no row-level security.
+export const stripeEvents = pgTable("stripe_events", {
+  id: id(),
+  eventId: text("event_id").notNull().unique(),
+  type: text("type").notNull(),
+  receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+  processedAt: timestamp("processed_at", { withTimezone: true }),
+  // Why an event was acknowledged without changing anything (unknown gift, unsupported type ...).
+  note: text("note"),
+});
+
+export const giftsRelations = relations(gifts, ({ one }) => ({
+  organization: one(organizations, { fields: [gifts.organizationId], references: [organizations.id] }),
+  donor: one(donors, { fields: [gifts.donorId], references: [donors.id] }),
+  campaign: one(campaigns, { fields: [gifts.campaignId], references: [campaigns.id] }),
 }));
