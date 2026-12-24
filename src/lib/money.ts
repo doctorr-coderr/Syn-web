@@ -38,3 +38,10 @@ export function parseDollarsToCents(input: string): number | null {
 
   return Number.isSafeInteger(cents) ? cents : null;
 }
+
+/** Cents as plain text for a form box: 2500 -> "25", 1050 -> "10.50". Integer arithmetic only. */
+export function centsToInput(cents: number): string {
+  if (!Number.isSafeInteger(cents) || cents < 0) throw new RangeError("centsToInput expects non-negative whole cents");
+  const rest = cents % 100;
+  return `${Math.trunc(cents / 100)}${rest === 0 ? "" : "." + String(rest).padStart(2, "0")}`;
+}
