@@ -7,9 +7,9 @@
 // organisations' published campaigns. That is why every staff query below filters by organization_id
 // in code. Do not remove those filters.
 import { randomBytes } from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "../db/client";
-import { campaigns, organizations } from "../db/schema";
+import { campaigns, gifts, organizations } from "../db/schema";
 import { withTenant, type Tx } from "../db/tenant";
 import { ConflictError, InvalidError, NotFoundError } from "../http/errors";
 import {
@@ -160,17 +160,43 @@ export async function getPublishedCampaignBySlug(slug: string): Promise<PublicCa
   return row ?? null;
 }
 
-/** Until Phase 4 there are no gifts, so nothing has been raised. Phase 4 fills this in from the gifts table. */
-export function progressFor(goalCents: number): CampaignProgress {
-  return { raisedCents: 0, goalCents, donorCount: 0 };
+/**
+ * What a campaign has raised: the sum of amount_cents and the number of donors over SUCCEEDED gifts
+ * only (pending, failed, expired, refunded and voided never count). A gift with no known donor (the
+ * donor gave no email) counts as one donor. Phase 4.
+ */
+async function raisedFor(orgId: string, campaignId: string, goalCents: number): Promise<CampaignProgress> {
+  return withTenant(orgId, async (tx) => {
+    const [row] = await tx
+      .select({
+        raised: sql<number>`coalesce(sum(${gifts.amountCents}), 0)::int`,
+        donors: sql<number>`(count(distinct ${gifts.donorId}) + count(*) filter (where ${gifts.donorId} is null))::int`,
+      })
+      .from(gifts)
+      .where(and(eq(gifts.campaignId, campaignId), eq(gifts.organizationId, orgId), eq(gifts.status, "succeeded")));
+    return { raisedCents: row.raised, goalCents, donorCount: row.donors };
+  });
 }
 
+/** Progress of a published campaign. Used by the public page, so it works before any organisation is known. */
 export async function getCampaignProgress(campaignId: string): Promise<CampaignProgress> {
   const [row] = await db
-    .select({ goalCents: campaigns.goalCents })
+    .select({ goalCents: campaigns.goalCents, orgId: campaigns.organizationId })
     .from(campaigns)
     .where(and(eq(campaigns.id, campaignId), eq(campaigns.status, "published")))
     .limit(1);
   if (!row) throw new NotFoundError("Campaign not found");
-  return progressFor(row.goalCents);
+  return raisedFor(row.orgId, campaignId, row.goalCents);
+}
+
+/** The public page's data in one call: the campaign and its progress, or null. */
+export async function getPublicCampaignView(slug: string): Promise<{ campaign: PublicCampaign; progress: CampaignProgress } | null> {
+  const campaign = await getPublishedCampaignBySlug(slug);
+  if (!campaign) return null;
+  try {
+    return { campaign, progress: await getCampaignProgress(campaign.id) };
+  } catch (e) {
+    if (e instanceof NotFoundError) return null; // archived between the two reads
+    throw e;
+  }
 }

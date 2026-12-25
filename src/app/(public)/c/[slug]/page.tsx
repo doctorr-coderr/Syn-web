@@ -2,20 +2,22 @@
 //
 // The database lookup is cached for 60 seconds under the tag "campaign:<slug>". Staff changes call
 // revalidateTag (see src/server/campaigns/cache.ts), so a publish, edit or archive shows on the very
-// next visit. The cached function only returns data (a campaign or null); notFound() is called
+// next visit. The raised total and donor count come from the same cached lookup, so after a gift
+// succeeds they can lag by up to 60 seconds (accepted for this release). The cached function only returns data (a campaign or null); notFound() is called
 // outside it, and the slug is read from `params` outside it and passed in as an argument.
 import type { Metadata } from "next";
 import { cacheLife, cacheTag } from "next/cache";
 import { notFound } from "next/navigation";
 import { campaignTag } from "@/server/campaigns/cache";
-import { getPublishedCampaignBySlug, progressFor } from "@/server/campaigns/campaigns";
+import { getPublicCampaignView } from "@/server/campaigns/campaigns";
+import DonateForm from "@/components/public/DonateForm";
 import { formatCents } from "@/lib/money";
 
 async function getCampaignCached(slug: string) {
   "use cache";
   cacheLife({ revalidate: 60 });
   cacheTag(campaignTag(slug));
-  return getPublishedCampaignBySlug(slug);
+  return getPublicCampaignView(slug);
 }
 
 // One sample address that is not a valid slug (so it never touches the database). It lets Next.js
@@ -27,18 +29,17 @@ export function generateStaticParams() {
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  const campaign = await getCampaignCached(slug);
-  return campaign
-    ? { title: `${campaign.title} | ${campaign.organizationName}`, description: campaign.story.slice(0, 160) }
+  const view = await getCampaignCached(slug);
+  return view
+    ? { title: `${view.campaign.title} | ${view.campaign.organizationName}`, description: view.campaign.story.slice(0, 160) }
     : { title: "Campaign not found" };
 }
 
 export default async function CampaignPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const campaign = await getCampaignCached(slug);
-  if (!campaign) notFound();
-
-  const progress = progressFor(campaign.goalCents); // Phase 4 fills in real totals from the gifts table
+  const view = await getCampaignCached(slug);
+  if (!view) notFound();
+  const { campaign, progress } = view;
   const percent = progress.goalCents > 0 ? Math.min(100, Math.floor((progress.raisedCents * 100) / progress.goalCents)) : 0;
 
   return (
@@ -61,6 +62,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ slug:
             </div>
             <p className="text-sm text-navy">
               <strong>{formatCents(progress.raisedCents)}</strong> raised of {formatCents(campaign.goalCents)} goal
+              {progress.donorCount > 0 && <> from {progress.donorCount} {progress.donorCount === 1 ? "donor" : "donors"}</>}
             </p>
           </>
         ) : (
@@ -70,19 +72,8 @@ export default async function CampaignPage({ params }: { params: Promise<{ slug:
 
       <div className="whitespace-pre-line text-base leading-relaxed">{campaign.story}</div>
 
-      <section aria-label="Give" className="flex flex-col gap-4 rounded-lg border border-lavender p-4">
-        <h2 className="text-lg font-semibold">Choose an amount</h2>
-        <ul className="flex flex-wrap gap-2">
-          {campaign.suggestedAmountsCents.map((cents) => (
-            <li key={cents} className="rounded-md border border-brand px-4 py-2 font-semibold text-navy">
-              {formatCents(cents)}
-            </li>
-          ))}
-        </ul>
-        <button type="button" disabled className="w-full rounded-md bg-give px-4 py-3 text-lg font-semibold text-white opacity-60">
-          Donate
-        </button>
-        <p className="text-center text-sm text-gray-500">Payments are coming soon</p>
+      <section aria-label="Give" className="rounded-lg border border-lavender p-4">
+        <DonateForm slug={campaign.slug} suggestedAmountsCents={campaign.suggestedAmountsCents} allowCoverFees={campaign.allowCoverFees} />
       </section>
     </main>
   );
