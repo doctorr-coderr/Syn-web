@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { eq, inArray, like } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 
 // Stripe cannot be reached from tests: replace only the real-fee lookup, keep the real signature check.
 vi.mock("../../src/server/adapters/stripe/webhooks", async (orig) => ({
@@ -10,7 +10,7 @@ vi.mock("../../src/server/adapters/stripe/webhooks", async (orig) => ({
 import { getProcessingFee } from "../../src/server/adapters/stripe/webhooks";
 import { getStripe } from "../../src/server/adapters/stripe/client";
 import { db, pool } from "../../src/server/db/client";
-import { campaigns, donors, gifts, organizations, stripeEvents } from "../../src/server/db/schema";
+import { donors, gifts, organizations, stripeEvents } from "../../src/server/db/schema";
 import { withTenant } from "../../src/server/db/tenant";
 import { createCampaign } from "../../src/server/campaigns/campaigns";
 import { getDonorHistory } from "../../src/server/crm/donors";
@@ -19,6 +19,7 @@ import { nextStatus, type GiftStatus, type Transition } from "../../src/server/g
 import type { ProviderEvent } from "../../src/server/payments/provider";
 import { processProviderEvent } from "../../src/server/payments/webhooks";
 import { webhookHandler } from "../../src/server/payments/webhook-route";
+import { closeOwnerPool, purgeOrganisations } from "../helpers/owner";
 
 process.env.STRIPE_SECRET_KEY = "sk_test_unit_tests_only";
 process.env.STRIPE_WEBHOOK_SECRET = "whsec_platform_test";
@@ -56,11 +57,9 @@ const countEvents = async (eventId: string) =>
 beforeEach(() => { feeMock.mockReset(); feeMock.mockResolvedValue(333); });
 
 afterAll(async () => {
-  for (const id of orgIds) {
-    await withTenant(id, async (tx) => { await tx.delete(gifts).where(eq(gifts.organizationId, id)); await tx.delete(donors).where(eq(donors.organizationId, id)); await tx.delete(campaigns).where(eq(campaigns.organizationId, id)); });
-  }
-  if (orgIds.length) await db.delete(organizations).where(inArray(organizations.id, orgIds));
+  await purgeOrganisations(orgIds);
   await db.delete(stripeEvents).where(like(stripeEvents.eventId, `${tag}%`));
+  await closeOwnerPool();
   await pool.end();
 });
 

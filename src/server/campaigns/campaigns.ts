@@ -11,6 +11,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "../db/client";
 import { campaigns, gifts, organizations } from "../db/schema";
 import { withTenant, type Tx } from "../db/tenant";
+import { writeAudit } from "../audit";
 import { ConflictError, InvalidError, NotFoundError } from "../http/errors";
 import {
   createCampaignSchema, slugSchema, updateCampaignSchema,
@@ -124,7 +125,7 @@ export async function updateCampaign(
   }
 }
 
-async function setStatus(orgId: string, id: string, status: "published" | "archived"): Promise<Campaign> {
+async function setStatus(orgId: string, id: string, status: "published" | "archived", actorUserId: string | null): Promise<Campaign> {
   return withTenant(orgId, async (tx) => {
     const current = await loadOwn(tx, orgId, id, true);
     if (status === "published") assertPublishable(current);
@@ -133,12 +134,18 @@ async function setStatus(orgId: string, id: string, status: "published" | "archi
       .set({ status, publishedAt: status === "published" ? (current.publishedAt ?? new Date()) : current.publishedAt })
       .where(and(eq(campaigns.id, id), eq(campaigns.organizationId, orgId)))
       .returning();
+    // FR-068: publish and unpublish are on the audit trail, saved in the same transaction as the change.
+    await writeAudit(tx, {
+      organizationId: orgId, actorUserId, action: status === "published" ? "campaign.published" : "campaign.archived",
+      entityType: "campaign", entityId: id, before: { status: current.status }, after: { status: row.status, slug: row.slug },
+    });
     return row;
   });
 }
 
-export const publishCampaign = (orgId: string, id: string) => setStatus(orgId, id, "published");
-export const archiveCampaign = (orgId: string, id: string) => setStatus(orgId, id, "archived");
+/** actorUserId: the signed-in user. Routes pass it; it is null only for work done by the system. */
+export const publishCampaign = (orgId: string, id: string, actorUserId: string | null = null) => setStatus(orgId, id, "published", actorUserId);
+export const archiveCampaign = (orgId: string, id: string, actorUserId: string | null = null) => setStatus(orgId, id, "archived", actorUserId);
 
 /**
  * For the public page: a published campaign by its address, or null. Runs WITHOUT withTenant, because

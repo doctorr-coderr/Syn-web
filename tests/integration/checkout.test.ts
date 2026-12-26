@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db, pool } from "../../src/server/db/client";
-import { campaigns, gifts, organizations } from "../../src/server/db/schema";
+import { gifts, organizations } from "../../src/server/db/schema";
 import { withTenant } from "../../src/server/db/tenant";
 import { archiveCampaign, createCampaign, getCampaignProgress, getPublicCampaignView, publishCampaign } from "../../src/server/campaigns/campaigns";
 import {
@@ -10,6 +10,7 @@ import {
 import type { CheckoutInput, PaymentProvider } from "../../src/server/payments/provider";
 import { AppError } from "../../src/server/http/errors";
 import { CASES } from "../fixtures/fee-cases";
+import { closeOwnerPool, purgeOrganisations } from "../helpers/owner";
 
 const tag = `chk${Date.now()}`;
 const orgIds: string[] = [];
@@ -58,13 +59,8 @@ beforeAll(() => {
 });
 
 afterAll(async () => {
-  for (const id of orgIds) {
-    await withTenant(id, async (tx) => {
-      await tx.delete(gifts).where(eq(gifts.organizationId, id));
-      await tx.delete(campaigns).where(eq(campaigns.organizationId, id));
-    });
-  }
-  if (orgIds.length) await db.delete(organizations).where(inArray(organizations.id, orgIds));
+  await purgeOrganisations(orgIds);
+  await closeOwnerPool();
   await pool.end();
 });
 

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db, pool } from "../../src/server/db/client";
 import { campaigns, organizations } from "../../src/server/db/schema";
 import { assertCan } from "../../src/server/permissions";
@@ -8,6 +8,7 @@ import {
   archiveCampaign, createCampaign, getCampaign, getCampaignProgress, getPublishedCampaignBySlug,
   listCampaigns, publishCampaign, slugifyTitle, updateCampaign,
 } from "../../src/server/campaigns/campaigns";
+import { closeOwnerPool, purgeOrganisations } from "../helpers/owner";
 
 const tag = `camp${Date.now()}`;
 const orgIds: string[] = [];
@@ -24,14 +25,9 @@ const code = async (p: Promise<unknown>) => {
 };
 
 afterAll(async () => {
-  if (orgIds.length) {
-    // each organisation can only delete its own rows
-    for (const id of orgIds) {
-      const { withTenant } = await import("../../src/server/db/tenant");
-      await withTenant(id, (tx) => tx.delete(campaigns).where(eq(campaigns.organizationId, id)));
-    }
-    await db.delete(organizations).where(inArray(organizations.id, orgIds));
-  }
+  // audit entries cannot be deleted by the app role (on purpose), so clean up as the owner
+  await purgeOrganisations(orgIds);
+  await closeOwnerPool();
   await pool.end();
 });
 
