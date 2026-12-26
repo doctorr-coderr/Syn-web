@@ -1,8 +1,9 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import DonorForm from "@/components/donors/DonorForm";
+import { formatCents } from "@/lib/money";
 import { requirePageUser } from "@/server/auth/page";
-import { getDonor } from "@/server/crm/donors";
+import { getDonor, getDonorHistory } from "@/server/crm/donors";
 import { NotFoundError } from "@/server/http/errors";
 import { parseId } from "@/server/http/ids";
 import { can } from "@/server/permissions";
@@ -17,6 +18,8 @@ async function DonorDetail({ params }: { params: Promise<{ id: string }> }) {
     if (e instanceof NotFoundError) notFound();
     throw e;
   }
+
+  const history = await getDonorHistory(user.organizationId, donor.id);
 
   return (
     <>
@@ -37,9 +40,31 @@ async function DonorDetail({ params }: { params: Promise<{ id: string }> }) {
           consentSms: donor.consentSms,
         }}
       />
-      <section className="max-w-xl">
+      <section className="flex max-w-xl flex-col gap-3">
         <h2 className="text-lg font-semibold">Giving history</h2>
-        <p className="mt-1 text-sm text-gray-500">Gifts will appear here once donations are switched on.</p>
+        {history.gifts.length === 0 ? (
+          <p className="text-sm text-gray-500">No gifts yet.</p>
+        ) : (
+          <>
+            <p className="text-sm text-gray-500">
+              {formatCents(history.totalCents)} given in {history.giftCount} {history.giftCount === 1 ? "gift" : "gifts"}
+            </p>
+            <ul className="flex flex-col divide-y divide-lavender rounded-lg border border-lavender">
+              {history.gifts.map((g) => (
+                <li key={g.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
+                  <div className="flex flex-col">
+                    <span className="font-semibold text-navy">{formatCents(g.amountCents)}</span>
+                    <span className="text-gray-500">{g.campaignTitle ?? (g.source === "online" ? "Online gift" : "Gift")}</span>
+                  </div>
+                  <div className="flex items-center gap-3 text-gray-500">
+                    {g.status !== "succeeded" && <span className="rounded-full bg-lavender px-2 py-0.5 text-xs text-navy">{g.status}</span>}
+                    <span>{g.date.toLocaleDateString("en-US")}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
       </section>
     </>
   );

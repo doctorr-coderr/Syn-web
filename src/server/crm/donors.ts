@@ -1,8 +1,8 @@
 // Donor services (Phase 3, Track A). Every function takes the organisation id first and runs inside
 // withTenant, so row-level security keeps organisations apart. Each query ALSO filters by
 // organization_id in code: two locks on the same door (and it keeps the code honest if a policy changes).
-import { and, asc, count, eq, ilike, or, sql } from "drizzle-orm";
-import { donors } from "../db/schema";
+import { and, asc, count, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { campaigns, donors, gifts } from "../db/schema";
 import { withTenant, type Tx } from "../db/tenant";
 import { ConflictError, NotFoundError } from "../http/errors";
 import {
@@ -102,26 +102,70 @@ export async function listTags(orgId: string): Promise<string[]> {
 }
 
 /**
- * Used by the donation flow (Phase 4+): the donor with this email, or a new one. Safe when two gifts
- * from the same new person arrive at the same moment: the unique index lets only one insert win,
- * the loser reads the winner's row. An existing donor is NOT changed (a gift form must not rewrite a record).
+ * Used by the donation flow: the donor with this email, or a new one. Safe when two gifts from the same
+ * new person arrive at the same moment: the unique index lets only one insert win, the loser reads the
+ * winner's row. An existing donor is NOT changed (a gift form must not rewrite a record).
+ *
+ * The Tx version runs inside a transaction the caller already opened (the webhook does, so the gift
+ * and its donor are saved together or not at all). The plain version opens its own.
  */
-export async function findOrCreateDonorByEmail(
-  orgId: string, input: { name: string; email: string; phone?: string | null },
+export async function findOrCreateDonorByEmailTx(
+  tx: Tx, orgId: string, input: { name: string; email: string; phone?: string | null },
 ): Promise<{ donor: Donor; created: boolean }> {
   const data = createDonorSchema.parse({ name: input.name, email: input.email, phone: input.phone ?? null });
   if (!data.email) throw new ConflictError("An email address is needed to match a donor", { email: "Enter a valid email address" });
   const email = data.email;
+  const [inserted] = await tx
+    .insert(donors).values({ organizationId: orgId, ...data })
+    .onConflictDoNothing()
+    .returning();
+  if (inserted) return { donor: inserted, created: true };
+  const [existing] = await tx
+    .select().from(donors)
+    .where(and(eq(donors.organizationId, orgId), sql`lower(${donors.email}) = ${email}`))
+    .limit(1);
+  return { donor: existing, created: false };
+}
+
+export async function findOrCreateDonorByEmail(
+  orgId: string, input: { name: string; email: string; phone?: string | null },
+): Promise<{ donor: Donor; created: boolean }> {
+  return withTenant(orgId, (tx) => findOrCreateDonorByEmailTx(tx, orgId, input));
+}
+
+export type DonorGift = {
+  id: string;
+  amountCents: number;
+  status: "succeeded" | "refunded" | "voided";
+  source: "online" | "offline" | "imported";
+  campaignTitle: string | null;
+  date: Date;
+};
+
+/**
+ * A donor's giving history: gifts that happened (succeeded, refunded, voided), newest first.
+ * Pending, failed and expired attempts are not part of a person's history. The total counts only
+ * succeeded gifts (SDS 5.2: totals exclude voided and non-succeeded rows).
+ */
+export async function getDonorHistory(
+  orgId: string, donorId: string,
+): Promise<{ gifts: DonorGift[]; totalCents: number; giftCount: number }> {
   return withTenant(orgId, async (tx) => {
-    const [inserted] = await tx
-      .insert(donors).values({ organizationId: orgId, ...data })
-      .onConflictDoNothing()
-      .returning();
-    if (inserted) return { donor: inserted, created: true };
-    const [existing] = await tx
-      .select().from(donors)
-      .where(and(eq(donors.organizationId, orgId), sql`lower(${donors.email}) = ${email}`))
-      .limit(1);
-    return { donor: existing, created: false };
+    await loadOwn(tx, orgId, donorId); // 404 for another organisation's donor
+    const rows = await tx
+      .select({
+        id: gifts.id, amountCents: gifts.amountCents, status: gifts.status, source: gifts.source,
+        campaignTitle: campaigns.title, paidAt: gifts.paidAt, receivedOn: gifts.receivedOn, createdAt: gifts.createdAt,
+      })
+      .from(gifts)
+      .leftJoin(campaigns, and(eq(campaigns.id, gifts.campaignId), eq(campaigns.organizationId, orgId)))
+      .where(and(eq(gifts.organizationId, orgId), eq(gifts.donorId, donorId), inArray(gifts.status, ["succeeded", "refunded", "voided"])))
+      .orderBy(desc(sql`coalesce(${gifts.paidAt}, ${gifts.receivedOn}::timestamptz, ${gifts.createdAt})`), desc(gifts.id));
+    const list: DonorGift[] = rows.map((r) => ({
+      id: r.id, amountCents: r.amountCents, status: r.status as DonorGift["status"], source: r.source,
+      campaignTitle: r.campaignTitle, date: r.paidAt ?? (r.receivedOn ? new Date(r.receivedOn) : r.createdAt),
+    }));
+    const done = list.filter((g) => g.status === "succeeded");
+    return { gifts: list, totalCents: done.reduce((n, g) => n + g.amountCents, 0), giftCount: done.length };
   });
 }
