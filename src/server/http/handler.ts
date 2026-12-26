@@ -47,7 +47,14 @@ export function withErrorHandling<C = unknown>(
         return errorResponse(invalid.status, invalid.code, invalid.message, invalid.fields);
       }
       // Unknown failure: log the error type only (never request bodies, emails or tokens).
-      console.error("Unhandled error in route handler:", e instanceof Error ? e.name : typeof e);
+      // Stripe's own error text (for example "Connect is not enabled") is safe to log: it holds a request id
+      // and a reason, never card data or our request body. Everything else logs the type only.
+      const stripeType = typeof e === "object" && e !== null ? (e as { type?: unknown }).type : undefined;
+      if (typeof stripeType === "string" && stripeType.startsWith("Stripe") && e instanceof Error) {
+        console.error("Unhandled Stripe error in route handler:", stripeType, "|", e.message);
+      } else {
+        console.error("Unhandled error in route handler:", e instanceof Error ? e.name : typeof e);
+      }
       return errorResponse(500, "internal", "Something went wrong");
     }
   };
