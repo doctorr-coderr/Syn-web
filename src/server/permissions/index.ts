@@ -15,7 +15,10 @@ export const ACTIONS = [
   "campaign.edit",
   "gift.view",
   "gift.record_offline",
+  "gift.edit_offline", // edit or void an offline gift (admin, finance)
   "gift.refund",
+  "receipt.issue", // issue, resend or reissue a receipt (admin, finance)
+  "audit.view", // read the organisation's audit trail (admin)
   "report.view",
   "settings.edit",
   "billing.manage",
@@ -30,7 +33,8 @@ const ROLE_ACTIONS: Record<Role, readonly Action[]> = {
   finance: [
     "donor.view", "donor.export",
     "campaign.view",
-    "gift.view", "gift.record_offline", "gift.refund",
+    "gift.view", "gift.record_offline", "gift.edit_offline", "gift.refund",
+    "receipt.issue",
     "report.view",
   ],
   fundraiser: [
