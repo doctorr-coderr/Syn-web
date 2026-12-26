@@ -1,5 +1,5 @@
 import { relations, sql } from "drizzle-orm";
-import { boolean, check, date, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, date, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 // ---------- shared column helpers ----------
 const id = () => uuid("id").primaryKey().defaultRandom();
@@ -17,6 +17,10 @@ export const organizations = pgTable("organizations", {
   stripeAccountId: text("stripe_account_id").unique(),
   // Set only by the account.updated webhook, never by the browser.
   stripeChargesEnabled: boolean("stripe_charges_enabled").notNull().default(false),
+  // What a receipt must show about the organisation (FR-041). Filled in on the settings page (Phase 5).
+  legalName: text("legal_name"),
+  address: text("address"),
+  taxId: text("tax_id"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -219,3 +223,87 @@ export const giftsRelations = relations(gifts, ({ one }) => ({
   donor: one(donors, { fields: [gifts.donorId], references: [donors.id] }),
   campaign: one(campaigns, { fields: [gifts.campaignId], references: [campaigns.id] }),
 }));
+
+// ---------- audit, receipts and jobs (Phase 5) ----------
+
+// Who did what, when, to which record (FR-067, FR-068). Append-only: the app's database role may
+// INSERT and SELECT but not UPDATE or DELETE (migration 0010), so history cannot be rewritten by a bug.
+export const auditLog = pgTable(
+  "audit_log",
+  {
+    id: id(),
+    organizationId: uuid("organization_id").notNull().references(() => organizations.id),
+    // Null when the system did it (a webhook, a background job).
+    actorUserId: uuid("actor_user_id").references(() => users.id),
+    action: text("action").notNull(), // for example "gift.voided"; the list is in src/server/audit
+    entityType: text("entity_type").notNull(), // "gift", "campaign", "user", "receipt" ...
+    entityId: uuid("entity_id"),
+    before: jsonb("before"),
+    after: jsonb("after"),
+    reason: text("reason"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("audit_org_created_idx").on(t.organizationId, t.createdAt),
+    index("audit_org_entity_idx").on(t.organizationId, t.entityType, t.entityId),
+  ],
+);
+
+export const receiptEmailStatuses = ["pending", "sent", "failed", "no_email"] as const;
+
+// A receipt is never edited. A correction adds a row with the same number and version + 1, and the
+// earlier version stays (FR-041). The donor and organisation details are copied in (content), so an old
+// receipt keeps showing what was true when it was issued.
+export const receipts = pgTable(
+  "receipts",
+  {
+    id: id(),
+    organizationId: uuid("organization_id").notNull().references(() => organizations.id),
+    giftId: uuid("gift_id").notNull().references(() => gifts.id),
+    number: integer("number").notNull(), // sequential per organisation, never reused
+    version: integer("version").notNull().default(1),
+    content: jsonb("content").notNull(),
+    issuedBy: uuid("issued_by").references(() => users.id), // null = issued automatically
+    issuedAt: timestamp("issued_at", { withTimezone: true }).notNull().defaultNow(),
+    emailStatus: text("email_status", { enum: receiptEmailStatuses }).notNull().default("pending"),
+    emailSentAt: timestamp("email_sent_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("receipts_org_number_version_uniq").on(t.organizationId, t.number, t.version),
+    index("receipts_org_gift_idx").on(t.organizationId, t.giftId),
+    check("receipts_version_positive", sql`${t.version} >= 1`),
+  ],
+);
+
+// One row per organisation: the last receipt number handed out. Updated with a single atomic statement
+// (see src/server/receipts/numbering.ts), so two receipts issued at once never get the same number.
+export const receiptCounters = pgTable("receipt_counters", {
+  organizationId: uuid("organization_id").primaryKey().references(() => organizations.id),
+  lastNumber: integer("last_number").notNull().default(0),
+});
+
+export const jobStatuses = ["pending", "running", "done", "failed"] as const;
+
+// Work to do later (SDS 10.1): send a receipt, retry a failed email. Not tenant data (it holds ids only),
+// so no row-level security. The worker route takes due jobs with FOR UPDATE SKIP LOCKED.
+export const jobs = pgTable(
+  "jobs",
+  {
+    id: id(),
+    organizationId: uuid("organization_id").references(() => organizations.id),
+    type: text("type").notNull(), // for example "issue_receipt"
+    payload: jsonb("payload").notNull().default({}),
+    // Makes "enqueue" safe to call twice for the same thing: the second call is ignored.
+    dedupeKey: text("dedupe_key").unique(),
+    status: text("status", { enum: jobStatuses }).notNull().default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    maxAttempts: integer("max_attempts").notNull().default(5),
+    runAt: timestamp("run_at", { withTimezone: true }).notNull().defaultNow(),
+    lastError: text("last_error"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("jobs_due_idx").on(t.status, t.runAt)],
+);
