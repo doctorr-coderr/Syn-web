@@ -160,7 +160,7 @@ export async function getDonorHistory(
       .from(gifts)
       .leftJoin(campaigns, and(eq(campaigns.id, gifts.campaignId), eq(campaigns.organizationId, orgId)))
       .where(and(eq(gifts.organizationId, orgId), eq(gifts.donorId, donorId), inArray(gifts.status, ["succeeded", "refunded", "voided"])))
-      .orderBy(desc(sql`coalesce(${gifts.paidAt}, ${gifts.receivedOn}::timestamptz, ${gifts.createdAt})`), desc(gifts.id));
+      .orderBy(desc(sql`coalesce(${gifts.paidAt}, (${gifts.receivedOn}::timestamp at time zone 'UTC'), ${gifts.createdAt})`), desc(gifts.id));
     const list: DonorGift[] = rows.map((r) => ({
       id: r.id, amountCents: r.amountCents, status: r.status as DonorGift["status"], source: r.source,
       campaignTitle: r.campaignTitle, date: r.paidAt ?? (r.receivedOn ? new Date(r.receivedOn) : r.createdAt),
