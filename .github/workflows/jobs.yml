@@ -1,0 +1,22 @@
+# Runs Syn's background jobs (receipt emails and retries) every 5 minutes by calling the jobs route.
+# It does nothing until the repository has a public address: set the repository VARIABLE JOBS_URL
+# (for example https://syn.example.com) and the repository SECRET JOBS_SECRET (the same value as in the app).
+name: Run background jobs
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  run:
+    if: ${{ vars.JOBS_URL != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call the jobs route
+        env:
+          JOBS_URL: ${{ vars.JOBS_URL }}
+          JOBS_SECRET: ${{ secrets.JOBS_SECRET }}
+        run: |
+          curl --fail-with-body --silent --show-error --max-time 60 \
+            -X POST "$JOBS_URL/api/v1/jobs/run" \
+            -H "x-jobs-secret: $JOBS_SECRET"
