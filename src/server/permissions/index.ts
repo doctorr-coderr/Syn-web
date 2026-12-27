@@ -20,6 +20,7 @@ export const ACTIONS = [
   "receipt.issue", // issue, resend or reissue a receipt (admin, finance)
   "audit.view", // read the organisation's audit trail (admin)
   "report.view",
+  "import.run", // upload, run and undo a CSV import (admin, finance)
   "settings.edit",
   "billing.manage",
 ] as const;
@@ -35,6 +36,7 @@ const ROLE_ACTIONS: Record<Role, readonly Action[]> = {
     "campaign.view",
     "gift.view", "gift.record_offline", "gift.edit_offline", "gift.refund",
     "receipt.issue",
+    "import.run",
     "report.view",
   ],
   fundraiser: [

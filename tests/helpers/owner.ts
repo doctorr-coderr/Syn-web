@@ -17,6 +17,7 @@ export async function purgeOrganisations(orgIds: string[]): Promise<void> {
     "delete from gifts where organization_id = any($1)",
     "delete from campaigns where organization_id = any($1)",
     "delete from donors where organization_id = any($1)",
+    "delete from imports where organization_id = any($1)",
     "delete from invitations where organization_id = any($1)",
     "delete from sessions where user_id in (select id from users where organization_id = any($1))",
     "delete from password_reset_tokens where user_id in (select id from users where organization_id = any($1))",
