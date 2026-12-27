@@ -1,0 +1,2 @@
+CREATE INDEX "donors_org_import_idx" ON "donors" USING btree ("organization_id","import_id");--> statement-breakpoint
+CREATE INDEX "gifts_org_import_idx" ON "gifts" USING btree ("organization_id","import_id");

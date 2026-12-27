@@ -73,11 +73,14 @@ export const donors = pgTable(
     tags: text("tags").array().notNull().default([]),
     consentEmail: boolean("consent_email").notNull().default(false),
     consentSms: boolean("consent_sms").notNull().default(false),
+    // Set when the donor was created by a CSV import, so the import can be undone (Phase 6).
+    importId: uuid("import_id"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     index("donors_org_email_idx").on(t.organizationId, t.email),
+    index("donors_org_import_idx").on(t.organizationId, t.importId),
     // One donor per email inside an organisation, whatever the letter case (FR-011).
     // Donors without an email are not affected.
     uniqueIndex("donors_org_lower_email_uniq")
@@ -194,6 +197,8 @@ export const gifts = pgTable(
     paidAt: timestamp("paid_at", { withTimezone: true }),
     voidedAt: timestamp("voided_at", { withTimezone: true }),
     voidReason: text("void_reason"),
+    // Set on gifts created by a CSV import (source = imported), so the import can be undone (Phase 6).
+    importId: uuid("import_id"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -201,6 +206,7 @@ export const gifts = pgTable(
     index("gifts_org_created_idx").on(t.organizationId, t.createdAt),
     index("gifts_org_donor_idx").on(t.organizationId, t.donorId),
     index("gifts_org_campaign_idx").on(t.organizationId, t.campaignId),
+    index("gifts_org_import_idx").on(t.organizationId, t.importId),
     check("gifts_amount_positive", sql`${t.amountCents} > 0`),
     check("gifts_fees_not_negative", sql`${t.feePlatformCents} >= 0 and ${t.feeProcessingCents} >= 0`),
   ],
@@ -306,4 +312,35 @@ export const jobs = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [index("jobs_due_idx").on(t.status, t.runAt)],
+);
+
+// ---------- CSV imports and reports (Phase 6) ----------
+export const importKinds = ["donors", "gifts"] as const;
+export const importStatuses = ["previewed", "running", "completed", "failed", "undone"] as const;
+
+// One row per uploaded file. The file itself is never kept: only the counts, the column mapping and the
+// first row errors, so the person can see what happened and fix their file (FR-import).
+export const imports = pgTable(
+  "imports",
+  {
+    id: id(),
+    organizationId: uuid("organization_id").notNull().references(() => organizations.id),
+    createdBy: uuid("created_by").references(() => users.id),
+    kind: text("kind", { enum: importKinds }).notNull(),
+    filename: text("filename").notNull(),
+    status: text("status", { enum: importStatuses }).notNull().default("previewed"),
+    // { "<csv column>": "<syn field>" } chosen by the user on the mapping screen.
+    mapping: jsonb("mapping"),
+    totalRows: integer("total_rows").notNull().default(0),
+    createdCount: integer("created_count").notNull().default(0),
+    updatedCount: integer("updated_count").notNull().default(0),
+    skippedCount: integer("skipped_count").notNull().default(0),
+    errorCount: integer("error_count").notNull().default(0),
+    // At most the first 100 problems: [{ row: 12, field: "amount", message: "..." }]. Never the full row.
+    errors: jsonb("errors"),
+    createdAt: createdAt(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    undoneAt: timestamp("undone_at", { withTimezone: true }),
+  },
+  (t) => [index("imports_org_created_idx").on(t.organizationId, t.createdAt)],
 );
