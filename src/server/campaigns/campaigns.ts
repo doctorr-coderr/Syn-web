@@ -13,6 +13,7 @@ import { campaigns, gifts, organizations } from "../db/schema";
 import { withTenant, type Tx } from "../db/tenant";
 import { writeAudit } from "../audit";
 import { ConflictError, InvalidError, NotFoundError } from "../http/errors";
+import { isRaised } from "../reports/rules";
 import {
   createCampaignSchema, slugSchema, updateCampaignSchema,
   type CreateCampaignInput, type UpdateCampaignInput,
@@ -180,7 +181,7 @@ async function raisedFor(orgId: string, campaignId: string, goalCents: number): 
         donors: sql<number>`(count(distinct ${gifts.donorId}) + count(*) filter (where ${gifts.donorId} is null))::int`,
       })
       .from(gifts)
-      .where(and(eq(gifts.campaignId, campaignId), eq(gifts.organizationId, orgId), eq(gifts.status, "succeeded")));
+      .where(and(eq(gifts.campaignId, campaignId), eq(gifts.organizationId, orgId), isRaised));
     return { raisedCents: row.raised, goalCents, donorCount: row.donors };
   });
 }
