@@ -199,6 +199,8 @@ export const gifts = pgTable(
     voidReason: text("void_reason"),
     // Set on gifts created by a CSV import (source = imported), so the import can be undone (Phase 6).
     importId: uuid("import_id"),
+    // Set on gifts that are one payment of a recurring gift (Phase 7).
+    subscriptionId: uuid("subscription_id"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -207,6 +209,7 @@ export const gifts = pgTable(
     index("gifts_org_donor_idx").on(t.organizationId, t.donorId),
     index("gifts_org_campaign_idx").on(t.organizationId, t.campaignId),
     index("gifts_org_import_idx").on(t.organizationId, t.importId),
+    index("gifts_org_subscription_idx").on(t.organizationId, t.subscriptionId),
     check("gifts_amount_positive", sql`${t.amountCents} > 0`),
     check("gifts_fees_not_negative", sql`${t.feePlatformCents} >= 0 and ${t.feeProcessingCents} >= 0`),
   ],
@@ -344,3 +347,65 @@ export const imports = pgTable(
   },
   (t) => [index("imports_org_created_idx").on(t.organizationId, t.createdAt)],
 );
+
+// ---------- Recurring gifts, API keys and custom domains (Phase 7) ----------
+export const subscriptionIntervals = ["month", "year"] as const;
+export const subscriptionStatuses = ["active", "past_due", "canceled"] as const;
+
+// A donor's monthly or yearly gift, mirrored from Stripe by webhooks. Each payment is an ordinary gift row
+// with subscription_id set; this row only says what the donor agreed to and whether it is still going.
+export const subscriptions = pgTable(
+  "subscriptions",
+  {
+    id: id(),
+    organizationId: uuid("organization_id").notNull().references(() => organizations.id),
+    donorId: uuid("donor_id").references(() => donors.id),
+    campaignId: uuid("campaign_id").references(() => campaigns.id),
+    stripeSubscriptionId: text("stripe_subscription_id").notNull().unique(),
+    stripeCustomerId: text("stripe_customer_id").notNull(),
+    amountCents: integer("amount_cents").notNull(),
+    interval: text("interval", { enum: subscriptionIntervals }).notNull(),
+    // Chosen at sign-up and fixed after that: the charged amount already includes the fees.
+    coverFees: boolean("cover_fees").notNull().default(false),
+    status: text("status", { enum: subscriptionStatuses }).notNull().default("active"),
+    currentPeriodEnd: timestamp("current_period_end", { withTimezone: true }),
+    canceledAt: timestamp("canceled_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("subscriptions_org_status_idx").on(t.organizationId, t.status),
+    index("subscriptions_org_donor_idx").on(t.organizationId, t.donorId),
+  ],
+);
+
+export const apiKeyScopes = ["donors:read", "donors:write", "gifts:read"] as const;
+
+// Only the SHA-256 hash of a key is stored. The key itself is shown once, when it is created.
+export const apiKeys = pgTable(
+  "api_keys",
+  {
+    id: id(),
+    organizationId: uuid("organization_id").notNull().references(() => organizations.id),
+    createdBy: uuid("created_by").references(() => users.id),
+    name: text("name").notNull(),
+    // The first characters of the key (for example "syn_live_ab12"), so a person can tell keys apart. Not secret.
+    keyPrefix: text("key_prefix").notNull(),
+    keyHash: text("key_hash").notNull().unique(),
+    scopes: text("scopes").array().notNull().default(sql`'{}'::text[]`),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("api_keys_org_idx").on(t.organizationId)],
+);
+
+// One custom domain per organisation. A host is served only after verified_at is set (a TXT record proves ownership).
+export const customDomains = pgTable("custom_domains", {
+  id: id(),
+  organizationId: uuid("organization_id").notNull().unique().references(() => organizations.id),
+  hostname: text("hostname").notNull().unique(),
+  verificationToken: text("verification_token").notNull(),
+  verifiedAt: timestamp("verified_at", { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [check("custom_domains_hostname_lower", sql`${t.hostname} = lower(${t.hostname})`)]);
