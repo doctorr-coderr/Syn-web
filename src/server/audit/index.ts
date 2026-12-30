@@ -22,6 +22,19 @@ export const AUDIT_ACTIONS = [
   "import.run",
   "import.undone",
   "tier.changed",
+  "gift.refund_requested", // a refund was asked of Stripe; the status changes when the webhook arrives
+  "subscription.created",
+  "subscription.past_due",
+  "subscription.canceled",
+  "domain.added",
+  "domain.verified",
+  "domain.removed",
+  "api_key.created",
+  "api_key.revoked",
+  "org.settings_changed", // legal name, address, tax ID
+  "auth.sign_out",
+  "team.reactivated",
+  "team.invitation_revoked",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -30,7 +43,7 @@ export type AuditEntry = {
   /** The signed-in user, or null when the system acted (a webhook, a background job). */
   actorUserId: string | null;
   action: AuditAction;
-  entityType: "gift" | "campaign" | "receipt" | "user" | "invitation" | "import" | "organization";
+  entityType: "gift" | "campaign" | "receipt" | "user" | "invitation" | "import" | "organization" | "subscription" | "api_key" | "domain";
   entityId?: string | null;
   /** The values before the change. Plain JSON, never secrets (no password hashes, tokens, card data). */
   before?: Record<string, unknown> | null;

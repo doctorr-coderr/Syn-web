@@ -21,6 +21,9 @@ export const ACTIONS = [
   "audit.view", // read the organisation's audit trail (admin)
   "report.view",
   "import.run", // upload, run and undo a CSV import (admin, finance)
+  "recurring.manage", // cancel a donor's recurring gift (admin, finance)
+  "domain.manage", // add, verify and remove the custom domain (admin)
+  "api_key.manage", // create and revoke API keys (admin)
   "settings.edit",
   "billing.manage",
 ] as const;
@@ -37,6 +40,7 @@ const ROLE_ACTIONS: Record<Role, readonly Action[]> = {
     "gift.view", "gift.record_offline", "gift.edit_offline", "gift.refund",
     "receipt.issue",
     "import.run",
+    "recurring.manage",
     "report.view",
   ],
   fundraiser: [

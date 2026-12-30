@@ -23,6 +23,10 @@ async function getCampaignCached(slug: string) {
 // One sample address that is not a valid slug (so it never touches the database). It lets Next.js
 // treat `params` as known at build time, which means the lookup below happens BEFORE any HTML is
 // sent, and an unknown, draft or archived campaign can answer a real 404 status.
+// Phase 7: the lookup below runs before any HTML is sent (it is a real 404 for an unknown campaign), so this page
+// opts out of the instant-navigation shell check. Without it, `next dev` prints a warning on every visit.
+export const instant = false;
+
 export function generateStaticParams() {
   return [{ slug: "_build" }];
 }

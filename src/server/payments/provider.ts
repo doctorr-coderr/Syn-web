@@ -21,6 +21,8 @@ export type CheckoutInput = {
   cancelUrl: string;
   /** Prefilled on the Stripe page when known. */
   donorEmail?: string;
+  /** Phase 7: make it a monthly or yearly gift (Stripe subscription mode) instead of a single payment. */
+  recurring?: { interval: "month" | "year" };
 };
 
 /** Syn's own event shape. Every event carries the Stripe event id, used for the duplicate check. */
@@ -35,6 +37,12 @@ export type ProviderEvent =
   | { kind: "refunded"; eventId: string; accountId: string | null; paymentIntentId: string; fullyRefunded: boolean }
   | { kind: "recurring_paid"; eventId: string; accountId: string | null; invoiceId: string; paymentIntentId: string | null;
       amountPaidCents: number; customer: { email: string | null; name: string | null } } // handled in Phase 7
+  // Phase 7 (recurring gifts). The adapter produces these; the processing is Track A's.
+  | { kind: "subscription_started"; eventId: string; accountId: string | null; orgId: string | null; subscriptionId: string; customerId: string;
+      sessionId: string; campaignId: string | null; amountCents: number; interval: "month" | "year"; coverFees: boolean;
+      customer: { email: string | null; name: string | null } }
+  | { kind: "subscription_canceled"; eventId: string; accountId: string | null; subscriptionId: string }
+  | { kind: "recurring_payment_failed"; eventId: string; accountId: string | null; subscriptionId: string; invoiceId: string }
   | { kind: "account_updated"; eventId: string; accountId: string; chargesEnabled: boolean }
   | { kind: "ignored"; eventId: string; type: string };
 
