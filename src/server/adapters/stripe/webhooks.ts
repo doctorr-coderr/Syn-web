@@ -87,14 +87,23 @@ export function toProviderEvent(event: Stripe.Event): ProviderEvent {
  * lists the card fee ("stripe_fee") and Syn's cut ("application_fee") separately. Only the first counts.
  * Called BEFORE the database transaction opens.
  */
-export async function getProcessingFee(paymentIntentId: string, stripeAccountId: string | null): Promise<number> {
-  const pi = await getStripe().paymentIntents.retrieve(
-    paymentIntentId,
-    { expand: ["latest_charge.balance_transaction"] },
-    stripeAccountId ? { stripeAccount: stripeAccountId } : undefined,
-  );
-  const charge = pi.latest_charge;
-  const bt = typeof charge === "object" && charge ? charge.balance_transaction : null;
-  if (!bt || typeof bt !== "object") throw new Error("Stripe balance transaction is not available yet");
-  return bt.fee_details.filter((f) => f.type === "stripe_fee").reduce((sum, f) => sum + f.amount, 0);
+export async function getProcessingFee(
+  paymentIntentId: string, stripeAccountId: string | null, waitsMs: number[] = [0, 500, 1000, 2000],
+): Promise<number | null> {
+  // The webhook can arrive a moment before Stripe has created the balance transaction, so ask a few times.
+  for (const wait of waitsMs) {
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    const pi = await getStripe().paymentIntents.retrieve(
+      paymentIntentId,
+      { expand: ["latest_charge.balance_transaction"] },
+      stripeAccountId ? { stripeAccount: stripeAccountId } : undefined,
+    );
+    const charge = pi.latest_charge;
+    const bt = typeof charge === "object" && charge ? charge.balance_transaction : null;
+    if (bt && typeof bt === "object") return bt.fee_details.filter((f) => f.type === "stripe_fee").reduce((sum, f) => sum + f.amount, 0);
+  }
+  // Still not there. The payment is real, so it is recorded with the ESTIMATED fee (fee_processing_final stays false)
+  // instead of failing the webhook: a failed webhook would leave a paid gift "pending", and the local Stripe CLI never retries.
+  console.error("Webhook: balance transaction not available yet, recording the gift with the estimated fee");
+  return null;
 }

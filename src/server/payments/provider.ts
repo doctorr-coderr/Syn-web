@@ -43,6 +43,7 @@ export interface PaymentProvider {
   /** Verifies the signature (throws InvalidError if wrong) and converts the event. */
   parseWebhook(rawBody: string, signature: string | null, source: "platform" | "connect"): ProviderEvent;
   /** The real card processing fee in cents, from Stripe's balance transaction. */
-  getProcessingFee(paymentIntentId: string, stripeAccountId: string | null): Promise<number>;
+  /** null when Stripe has not produced the balance transaction yet: the gift keeps its estimated fee. */
+  getProcessingFee(paymentIntentId: string, stripeAccountId: string | null): Promise<number | null>;
   refund(providerRef: string, stripeAccountId: string, amountCents?: number): Promise<void>;
 }
