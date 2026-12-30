@@ -204,9 +204,13 @@ describe("two workers at the same time", () => {
       runDueJobs({ onlyOrganizations: [org.id] }),
       runDueJobs({ onlyOrganizations: [org.id] }),
     ]);
-    // 20 jobs per run at most: keep going until nothing is left
+    let claimed = runs.reduce((n, r) => n + r.claimed, 0);
     let rest = await runDueJobs({ onlyOrganizations: [org.id] });
-    while (rest.claimed > 0) rest = await runDueJobs({ onlyOrganizations: [org.id] });
+    while (rest.claimed > 0) {
+      claimed += rest.claimed;
+      rest = await runDueJobs({ onlyOrganizations: [org.id] });
+    }
+    expect(claimed).toBe(25);
 
     expect(runs.reduce((n, r) => n + r.claimed, 0)).toBeGreaterThanOrEqual(20);
     for (const email of donors) expect(fake.to(email)).toHaveLength(1);

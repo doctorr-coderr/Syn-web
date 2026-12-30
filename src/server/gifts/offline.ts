@@ -30,7 +30,7 @@ const reasonSchema = z
  * date, from 2000 on, and not in the future. "Future" allows one day of slack, because a person at UTC+14
  * is already on tomorrow's date while the server (UTC) is not.
  */
-function receivedOnSchema(today: Date) {
+export function receivedOnSchema(today: Date) {
   return z
     .string({ error: "Enter the date the gift was received" })
     .regex(/^\d{4}-\d{2}-\d{2}$/, { error: "Enter the date as YYYY-MM-DD" })
@@ -45,7 +45,7 @@ function receivedOnSchema(today: Date) {
     }, { error: "The date cannot be in the future" });
 }
 
-const amountSchema = z
+export const amountSchema = z
   .number({ error: "Enter an amount" })
   .int({ error: "The amount must be whole cents" })
   .min(MIN_OFFLINE_CENTS, { error: "The smallest gift is $1" })
