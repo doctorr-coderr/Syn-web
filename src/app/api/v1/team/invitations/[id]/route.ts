@@ -8,6 +8,6 @@ type Ctx = { params: Promise<{ id: string }> };
 
 export const DELETE = withErrorHandling<Ctx>(async (_req, ctx) => {
   const user = await requirePermission("team.invite");
-  await revokeInvitation(user.organizationId, parseId((await ctx.params).id, "Invitation"));
+  await revokeInvitation(user.organizationId, parseId((await ctx.params).id, "Invitation"), user.id);
   return new Response(null, { status: 204 });
 });

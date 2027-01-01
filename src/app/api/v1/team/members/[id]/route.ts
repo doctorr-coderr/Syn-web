@@ -12,6 +12,6 @@ export const PATCH = withErrorHandling<Ctx>(async (req, ctx) => {
   const user = await requirePermission("team.change_role");
   const userId = parseId((await ctx.params).id, "Team member");
   const { role } = changeRoleSchema.parse(await readJson(req));
-  const member = await changeRole({ organizationId: user.organizationId, userId, role });
+  const member = await changeRole({ organizationId: user.organizationId, userId, role, actorId: user.id });
   return Response.json({ member });
 });

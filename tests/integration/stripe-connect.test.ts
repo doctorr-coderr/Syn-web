@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db, pool } from "../../src/server/db/client";
 import { organizations } from "../../src/server/db/schema";
 
@@ -12,6 +12,7 @@ vi.mock("../../src/server/adapters/stripe/connect", () => ({
 }));
 
 import { createConnectLink, getStripeConnectStatus } from "../../src/server/org/stripe-connect";
+import { closeOwnerPool, purgeOrganisations } from "../helpers/owner";
 
 const tag = `con${Date.now()}`;
 const ids: string[] = [];
@@ -28,7 +29,8 @@ beforeEach(() => {
   createOnboardingLink.mockResolvedValue("https://connect.stripe.com/setup/e/abc");
 });
 afterAll(async () => {
-  if (ids.length) await db.delete(organizations).where(inArray(organizations.id, ids));
+  await purgeOrganisations(ids); // creating the Stripe link writes an audit entry, which only the owner role can delete
+  await closeOwnerPool();
   await pool.end();
 });
 

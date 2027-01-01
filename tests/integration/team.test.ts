@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db, pool } from "../../src/server/db/client";
 import { invitations, organizations, sessions, users } from "../../src/server/db/schema";
 import {
@@ -10,6 +10,7 @@ import { inviteMember } from "../../src/server/team/invite";
 import { setEmailSender, ConsoleEmailSender, type EmailMessage } from "../../src/server/adapters/email";
 import { AppError } from "../../src/server/http/errors";
 import { hashToken } from "../../src/server/auth/token";
+import { closeOwnerPool, purgeOrganisations } from "../helpers/owner";
 
 const tag = `team${Date.now()}`;
 const orgIds: string[] = [];
@@ -31,13 +32,8 @@ const code = async (p: Promise<unknown>) => {
 };
 
 afterAll(async () => {
-  if (orgIds.length) {
-    const us = await db.select({ id: users.id }).from(users).where(inArray(users.organizationId, orgIds));
-    if (us.length) await db.delete(sessions).where(inArray(sessions.userId, us.map((u) => u.id)));
-    await db.delete(invitations).where(inArray(invitations.organizationId, orgIds));
-    await db.delete(users).where(inArray(users.organizationId, orgIds));
-    await db.delete(organizations).where(inArray(organizations.id, orgIds));
-  }
+  await purgeOrganisations(orgIds); // team changes write audit entries, which only the owner role can delete
+  await closeOwnerPool();
   await pool.end();
 });
 
