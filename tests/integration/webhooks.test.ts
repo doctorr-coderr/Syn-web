@@ -5,6 +5,7 @@ import { eq, like } from "drizzle-orm";
 vi.mock("../../src/server/adapters/stripe/webhooks", async (orig) => ({
   ...(await orig<typeof import("../../src/server/adapters/stripe/webhooks")>()),
   getProcessingFee: vi.fn(),
+  getRecurringPaymentInfo: vi.fn().mockResolvedValue({ paymentIntentId: null, processingFeeCents: null, platformFeeCents: null }),
 }));
 
 import { getProcessingFee } from "../../src/server/adapters/stripe/webhooks";
@@ -279,11 +280,11 @@ describe("the other events", () => {
     expect(await flag(a.id)).toBe(false);
   });
 
-  it("unknown types and invoice.paid are recorded and change nothing", async () => {
+  it("unknown types and an invoice that is not a Syn recurring gift are recorded and change nothing", async () => {
     const o = await mkOrg();
     const g = await mkGift(o.id);
     const e1: ProviderEvent = { kind: "ignored", eventId: eid(), type: "customer.created" };
-    const e2: ProviderEvent = { kind: "recurring_paid", eventId: eid(), accountId: o.acct, invoiceId: "in_1", paymentIntentId: null, amountPaidCents: 500, customer: { email: null, name: null } };
+    const e2: ProviderEvent = { kind: "recurring_paid", eventId: eid(), accountId: o.acct, orgId: null, invoiceId: "in_1", subscriptionId: "sub_1", customerId: null, amountPaidCents: 500, billingReason: null, campaignId: null, giftAmountCents: null, interval: null, coverFees: false, customer: { email: null, name: null } };
     expect(await processProviderEvent(e1)).toBe("noted");
     expect(await processProviderEvent(e2)).toBe("noted");
     expect(await countEvents(e1.eventId)).toBe(1);

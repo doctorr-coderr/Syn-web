@@ -15,7 +15,9 @@ const SLOW_AFTER_MS = 60_000;
  */
 export default function ThanksStatus() {
   const { slug } = useParams<{ slug: string }>();
-  const gift = useSearchParams().get("gift");
+  const params = useSearchParams();
+  const gift = params.get("gift");
+  const recurring = params.get("recurring") === "1";
   const [view, setView] = useState<View>(gift ? "waiting" : "unknown");
 
   useEffect(() => {
@@ -60,6 +62,16 @@ export default function ThanksStatus() {
     </Link>
   );
 
+  if (recurring && !gift) {
+    // A recurring gift has no single gift to poll: its payments are confirmed one by one by Stripe's webhooks.
+    return (
+      <div className="flex flex-col gap-3" role="status">
+        <h1 className="text-3xl font-bold">Thank you!</h1>
+        <p>Your recurring gift is being set up. Stripe confirms each payment, and the organisation will send your receipt by email.</p>
+        {back}
+      </div>
+    );
+  }
   if (view === "succeeded") {
     return (
       <div className="flex flex-col gap-3" role="status">

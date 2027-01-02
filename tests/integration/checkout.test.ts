@@ -204,11 +204,11 @@ describe("the public status lookup reveals nothing but the status", () => {
     const org = await mkOrg();
     const c = await mkLiveCampaign(org.id);
     const { giftId } = await startPublicCheckout(c.slug, { amountCents: 2500 }, fakeProvider().provider);
-    const status = await getPublicGiftStatus(giftId);
+    const status = await getPublicGiftStatus(giftId!);
     expect(status).toBe("pending");
     expect(typeof status).toBe("string");
     // outside withTenant the gifts table shows no rows at all...
-    expect(await db.select().from(gifts).where(eq(gifts.id, giftId))).toHaveLength(0);
+    expect(await db.select().from(gifts).where(eq(gifts.id, giftId!))).toHaveLength(0);
     // ...so the status function is the only way in.
   });
 

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import ConnectStripeButton from "@/components/settings/ConnectStripeButton";
 import OrgDetailsForm from "@/components/settings/OrgDetailsForm";
@@ -66,6 +67,9 @@ export default function SettingsPage({ searchParams }: { searchParams: Promise<{
       <Suspense fallback={<p className="text-gray-500">Loading...</p>}>
         <ReceiptDetailsCard />
       </Suspense>
+      <p className="text-sm">
+        <Link href="/settings/domain" className="text-brand underline">Custom domain</Link>
+      </p>
     </div>
   );
 }

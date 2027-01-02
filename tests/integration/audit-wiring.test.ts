@@ -9,6 +9,7 @@ vi.mock("../../src/server/jobs/trigger", () => ({ triggerJobs: () => triggered()
 vi.mock("../../src/server/adapters/stripe/webhooks", async (orig) => ({
   ...(await orig<typeof import("../../src/server/adapters/stripe/webhooks")>()),
   getProcessingFee: vi.fn().mockResolvedValue(333),
+  getRecurringPaymentInfo: vi.fn().mockResolvedValue({ paymentIntentId: null, processingFeeCents: null, platformFeeCents: null }),
 }));
 
 import { db, pool } from "../../src/server/db/client";

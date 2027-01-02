@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import GiftActions from "@/components/gifts/GiftActions";
+import RefundButton from "@/components/gifts/RefundButton";
+import { hasRefundRequest } from "@/server/gifts/refund";
 import SourceBadge from "@/components/gifts/SourceBadge";
 import ReceiptPanel from "@/components/receipts/ReceiptPanel";
 import { centsToInput, formatCents } from "@/lib/money";
@@ -30,7 +32,9 @@ async function GiftDetail({ params }: { params: Promise<{ id: string }> }) {
     throw e;
   }
   const canEdit = can(user.role, "gift.edit_offline") && gift.source === "offline" && gift.status === "succeeded";
-  const [campaigns, audit] = await Promise.all([
+  const canRefund = can(user.role, "gift.refund") && gift.source === "online" && gift.status === "succeeded";
+  const [refundAsked, campaigns, audit] = await Promise.all([
+    gift.source === "online" && gift.status === "succeeded" ? hasRefundRequest(user.organizationId, gift.id) : Promise.resolve(false),
     canEdit ? listCampaigns(user.organizationId) : Promise.resolve([]),
     can(user.role, "audit.view") ? listAudit(user.organizationId, { entityType: "gift", entityId: gift.id, pageSize: 50 }) : Promise.resolve(null),
   ]);
@@ -68,6 +72,13 @@ async function GiftDetail({ params }: { params: Promise<{ id: string }> }) {
           gift={{ id: gift.id, amountInput: centsToInput(gift.amountCents), receivedOn: gift.receivedOn ?? today, method: gift.method ?? "other", campaignId: gift.campaignId, note: gift.note ?? "" }}
         />
       )}
+
+      {gift.source === "online" && gift.status === "succeeded" && refundAsked && (
+        <p className="max-w-xl rounded-md bg-lavender px-3 py-2 text-sm text-navy" role="status">
+          Refund requested. The gift shows as refunded as soon as Stripe confirms it (usually within a minute). Refresh this page to check.
+        </p>
+      )}
+      {canRefund && !refundAsked && <RefundButton giftId={gift.id} amountLabel={formatCents(gift.chargeCents ?? gift.amountCents)} />}
 
       <ReceiptPanel giftId={gift.id} canIssue={can(user.role, "receipt.issue")} />
 

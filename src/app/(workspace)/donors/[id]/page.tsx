@@ -1,9 +1,11 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import RecurringList from "@/components/gifts/RecurringList";
 import DonorForm from "@/components/donors/DonorForm";
 import { formatCents } from "@/lib/money";
 import { requirePageUser } from "@/server/auth/page";
 import { getDonor, getDonorHistory } from "@/server/crm/donors";
+import { listSubscriptions } from "@/server/subscriptions";
 import { NotFoundError } from "@/server/http/errors";
 import { parseId } from "@/server/http/ids";
 import { can } from "@/server/permissions";
@@ -19,7 +21,10 @@ async function DonorDetail({ params }: { params: Promise<{ id: string }> }) {
     throw e;
   }
 
-  const history = await getDonorHistory(user.organizationId, donor.id);
+  const [history, recurring] = await Promise.all([
+    getDonorHistory(user.organizationId, donor.id),
+    can(user.role, "gift.view") ? listSubscriptions(user.organizationId, { donorId: donor.id }) : Promise.resolve([]),
+  ]);
 
   return (
     <>
@@ -40,6 +45,12 @@ async function DonorDetail({ params }: { params: Promise<{ id: string }> }) {
           consentSms: donor.consentSms,
         }}
       />
+      {recurring.length > 0 && (
+        <section className="flex max-w-xl flex-col gap-3">
+          <h2 className="text-lg font-semibold">Recurring gifts</h2>
+          <RecurringList rows={recurring} canManage={can(user.role, "recurring.manage")} showDonor={false} />
+        </section>
+      )}
       <section className="flex max-w-xl flex-col gap-3">
         <h2 className="text-lg font-semibold">Giving history</h2>
         {history.gifts.length === 0 ? (
