@@ -2,11 +2,13 @@
 // five wrong passwords lock the account for 15 minutes.
 import { eq } from "drizzle-orm";
 import { db } from "../db/client";
+import { writeAudit } from "../audit";
 import { users } from "../db/schema";
+import { withTenant } from "../db/tenant";
 import { UnauthorizedError } from "../http/errors";
 import { hashPassword, verifyPassword } from "./password";
 import { signInSchema } from "./schemas";
-import { createSession, type CurrentUser } from "./session";
+import { createSessionTx, type CurrentUser } from "./session";
 import type { z } from "zod";
 
 export const MAX_FAILED_ATTEMPTS = 5;
@@ -97,6 +99,15 @@ export async function signIn(input: z.input<typeof signInSchema>, now = new Date
   if (attempt.kind === "locked") throw new UnauthorizedError(lockedMessage(attempt.lockedUntil, now));
   if (attempt.kind === "wrong") throw new UnauthorizedError(WRONG_CREDENTIALS);
 
-  const { token, expiresAt } = await createSession(attempt.user.id, now);
+  // The session and its audit entry are saved together. Only a successful sign-in is written: a failed one writes
+  // nothing, so the typed email (which may be a stranger's, or a password typed into the email box) is never stored.
+  const { token, expiresAt } = await withTenant(attempt.user.organizationId, async (tx) => {
+    const created = await createSessionTx(tx, attempt.user.id, now);
+    await writeAudit(tx, {
+      organizationId: attempt.user.organizationId, actorUserId: attempt.user.id,
+      action: "auth.sign_in", entityType: "user", entityId: attempt.user.id,
+    });
+    return created;
+  });
   return { user: attempt.user, token, expiresAt };
 }

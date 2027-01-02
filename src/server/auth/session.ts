@@ -20,6 +20,16 @@ export type CurrentUser = {
   status: "active" | "invited" | "deactivated";
 };
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Same as createSession, inside a transaction the caller already opened (so an audit entry can be saved with it). */
+export async function createSessionTx(tx: Tx, userId: string, now = new Date()) {
+  const token = generateToken();
+  const expiresAt = new Date(now.getTime() + SESSION_DAYS * 24 * 60 * 60 * 1000);
+  await tx.insert(sessions).values({ userId, tokenHash: hashToken(token), expiresAt });
+  return { token, expiresAt };
+}
+
 /** Create a session for a user. Returns the plain token (put it in the cookie) and its expiry. */
 export async function createSession(userId: string, now = new Date()) {
   const token = generateToken();

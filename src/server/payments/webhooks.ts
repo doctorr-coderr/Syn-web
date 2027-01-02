@@ -12,6 +12,7 @@ import { db } from "../db/client";
 import { campaigns, gifts, organizations, stripeEvents } from "../db/schema";
 import { withTenant, type Tx } from "../db/tenant";
 import { findOrCreateDonorByEmailTx } from "../crm/donors";
+import { applyAccountUpdate } from "../org/stripe-connect";
 import { applyTransition } from "../gifts/status";
 import { enqueueJob } from "../jobs/queue";
 import { triggerJobs } from "../jobs/trigger";
@@ -103,9 +104,7 @@ async function applyEvent(tx: Tx, orgId: string, event: ProviderEvent, processin
     case "failed": return handleSimple(tx, orgId, event.eventId, event.giftId, event.paymentIntentId, "failed");
     case "refunded": return handleRefunded(tx, orgId, event);
     case "account_updated": {
-      const rows = await tx.update(organizations).set({ stripeChargesEnabled: event.chargesEnabled })
-        .where(and(eq(organizations.id, orgId), eq(organizations.stripeAccountId, event.accountId))).returning({ id: organizations.id });
-      return rows.length ? {} : { note: "organisation not found for this account" };
+      return (await applyAccountUpdate(tx, orgId, event.accountId, event.chargesEnabled)) ? {} : { note: "organisation not found for this account" };
     }
     default: return { note: "not handled" };
   }

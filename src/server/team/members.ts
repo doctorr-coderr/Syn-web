@@ -1,6 +1,8 @@
 import { and, asc, eq } from "drizzle-orm";
+import { writeAudit } from "../audit";
 import { db } from "../db/client";
 import { sessions, userRoles, users } from "../db/schema";
+import { withTenant } from "../db/tenant";
 import type { Role } from "../permissions";
 import { ConflictError, InvalidError, NotFoundError } from "../http/errors";
 
@@ -39,9 +41,9 @@ async function assertAnotherActiveAdmin(tx: Tx, organizationId: string, targetId
   }
 }
 
-export async function changeRole(input: { organizationId: string; userId: string; role: Role }) {
+export async function changeRole(input: { organizationId: string; userId: string; role: Role; actorId?: string | null }) {
   if (!userRoles.includes(input.role)) throw new InvalidError("Choose a valid role", { role: "Choose a valid role" });
-  return db.transaction(async (tx) => {
+  return withTenant(input.organizationId, async (tx) => {
     const target = await loadTarget(tx, input.organizationId, input.userId);
     if (target.role === "admin" && target.status === "active" && input.role !== "admin") {
       await assertAnotherActiveAdmin(tx, input.organizationId, target.id);
@@ -51,6 +53,12 @@ export async function changeRole(input: { organizationId: string; userId: string
       .set({ role: input.role })
       .where(and(eq(users.id, target.id), eq(users.organizationId, input.organizationId)))
       .returning({ id: users.id, role: users.role });
+    if (target.role !== input.role) {
+      await writeAudit(tx, {
+        organizationId: input.organizationId, actorUserId: input.actorId ?? null, action: "team.role_changed",
+        entityType: "user", entityId: target.id, before: { role: target.role }, after: { role: input.role },
+      });
+    }
     return row;
   });
 }
@@ -58,7 +66,7 @@ export async function changeRole(input: { organizationId: string; userId: string
 /** Deactivates the user and ends all their sessions in one transaction. */
 export async function deactivateUser(input: { organizationId: string; actorId: string; userId: string }) {
   if (input.actorId === input.userId) throw new InvalidError("You cannot deactivate yourself");
-  return db.transaction(async (tx) => {
+  return withTenant(input.organizationId, async (tx) => {
     const target = await loadTarget(tx, input.organizationId, input.userId);
     if (target.status === "deactivated") return { id: target.id, status: "deactivated" as const };
     if (target.role === "admin") await assertAnotherActiveAdmin(tx, input.organizationId, target.id);
@@ -67,17 +75,27 @@ export async function deactivateUser(input: { organizationId: string; actorId: s
       .set({ status: "deactivated" })
       .where(and(eq(users.id, target.id), eq(users.organizationId, input.organizationId)));
     await tx.delete(sessions).where(eq(sessions.userId, target.id));
+    await writeAudit(tx, {
+      organizationId: input.organizationId, actorUserId: input.actorId, action: "team.deactivated",
+      entityType: "user", entityId: target.id, before: { status: target.status }, after: { status: "deactivated" },
+    });
     return { id: target.id, status: "deactivated" as const };
   });
 }
 
-export async function reactivateUser(input: { organizationId: string; userId: string }) {
-  return db.transaction(async (tx) => {
+export async function reactivateUser(input: { organizationId: string; userId: string; actorId?: string | null }) {
+  return withTenant(input.organizationId, async (tx) => {
     const target = await loadTarget(tx, input.organizationId, input.userId);
     await tx
       .update(users)
       .set({ status: "active" })
       .where(and(eq(users.id, target.id), eq(users.organizationId, input.organizationId)));
+    if (target.status !== "active") {
+      await writeAudit(tx, {
+        organizationId: input.organizationId, actorUserId: input.actorId ?? null, action: "team.reactivated",
+        entityType: "user", entityId: target.id, before: { status: target.status }, after: { status: "active" },
+      });
+    }
     return { id: target.id, status: "active" as const };
   });
 }

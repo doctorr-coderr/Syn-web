@@ -1,6 +1,8 @@
 import { and, desc, eq, gt, isNull } from "drizzle-orm";
+import { writeAudit } from "../audit";
 import { db } from "../db/client";
 import { invitations, organizations, userRoles, users } from "../db/schema";
+import { withTenant } from "../db/tenant";
 import type { Role } from "../permissions";
 import { generateToken, hashToken } from "../auth/token";
 import { isUniqueViolation } from "../auth/sign-up";
@@ -29,7 +31,7 @@ export async function createInvitation(input: {
   if (existing) throw new ConflictError("This email cannot be invited. It may already have an account.", { email: "This email cannot be invited" });
 
   const token = generateToken();
-  const invitation = await db.transaction(async (tx) => {
+  const invitation = await withTenant(input.organizationId, async (tx) => {
     // A newer invitation replaces any pending one for the same person.
     await tx
       .update(invitations)
@@ -51,6 +53,11 @@ export async function createInvitation(input: {
         expiresAt: new Date(Date.now() + INVITE_DAYS * 24 * 60 * 60 * 1000),
       })
       .returning();
+    // The entry holds the email and role only: never the link token or its hash.
+    await writeAudit(tx, {
+      organizationId: input.organizationId, actorUserId: input.invitedBy, action: "team.invited",
+      entityType: "invitation", entityId: row.id, after: { email, role: input.role },
+    });
     return row;
   });
   // The raw token exists only here. Build the link as `${APP_URL}/invite/${token}`.
@@ -109,18 +116,24 @@ export async function acceptInvitation(input: { token: string; passwordHash: str
   }
 }
 
-export async function revokeInvitation(organizationId: string, invitationId: string) {
-  const rows = await db
-    .update(invitations)
-    .set({ revokedAt: new Date() })
-    .where(and(
-      eq(invitations.id, invitationId),
-      eq(invitations.organizationId, organizationId),
-      isNull(invitations.acceptedAt),
-      isNull(invitations.revokedAt),
-    ))
-    .returning({ id: invitations.id });
-  if (rows.length === 0) throw new NotFoundError("Invitation not found");
+export async function revokeInvitation(organizationId: string, invitationId: string, actorId: string | null = null) {
+  await withTenant(organizationId, async (tx) => {
+    const rows = await tx
+      .update(invitations)
+      .set({ revokedAt: new Date() })
+      .where(and(
+        eq(invitations.id, invitationId),
+        eq(invitations.organizationId, organizationId),
+        isNull(invitations.acceptedAt),
+        isNull(invitations.revokedAt),
+      ))
+      .returning({ id: invitations.id, email: invitations.email, role: invitations.role });
+    if (rows.length === 0) throw new NotFoundError("Invitation not found");
+    await writeAudit(tx, {
+      organizationId, actorUserId: actorId, action: "team.invitation_revoked",
+      entityType: "invitation", entityId: rows[0].id, before: { email: rows[0].email, role: rows[0].role },
+    });
+  });
 }
 
 export async function listPendingInvitations(organizationId: string) {

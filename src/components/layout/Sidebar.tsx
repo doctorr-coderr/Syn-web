@@ -7,7 +7,7 @@ import SignOutButton from "./SignOutButton";
 type NavItem = { href: string; label: string; plus?: boolean };
 
 // Workspace areas from SDS 9.2. Plus areas stay visible with a small note on Free
-// organisations instead of disappearing (tier gating comes in Phase 7).
+// organisations instead of disappearing; opening one shows an upgrade card (Phase 7).
 const NAV: NavItem[] = [
   { href: "/dashboard", label: "Dashboard" },
   { href: "/donors", label: "Donors" },
@@ -19,6 +19,9 @@ const NAV: NavItem[] = [
   { href: "/messages", label: "Messages", plus: true },
   { href: "/settings", label: "Settings" },
   { href: "/settings/team", label: "Team" },
+  { href: "/settings/audit", label: "Audit trail" },
+  { href: "/settings/plan", label: "Plan" },
+  { href: "/settings/api", label: "API keys", plus: true },
 ];
 
 export default function Sidebar({ email }: { email?: string }) {

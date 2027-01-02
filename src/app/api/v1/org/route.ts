@@ -13,5 +13,5 @@ export const GET = perRequest(withErrorHandling(async () => {
 
 export const PATCH = withErrorHandling(async (req) => {
   const user = await requirePermission("settings.edit");
-  return Response.json({ organization: await updateOrgDetails(user.organizationId, await readJson(req)) });
+  return Response.json({ organization: await updateOrgDetails(user.organizationId, await readJson(req), user.id) });
 });

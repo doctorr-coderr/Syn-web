@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { eq, inArray, like } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 import { db, pool } from "../../src/server/db/client";
-import { donors, organizations, passwordResetTokens, sessions, users } from "../../src/server/db/schema";
+import { donors, organizations, passwordResetTokens, users } from "../../src/server/db/schema";
 import { withTenant } from "../../src/server/db/tenant";
 import { setEmailSender, type EmailMessage } from "../../src/server/adapters/email";
 import { verifyPassword } from "../../src/server/auth/password";
@@ -9,6 +9,7 @@ import { requestPasswordReset, resetPassword } from "../../src/server/auth/passw
 import { getUserForToken } from "../../src/server/auth/session";
 import { LOCK_MINUTES, MAX_FAILED_ATTEMPTS, signIn } from "../../src/server/auth/sign-in";
 import { signUp, slugify } from "../../src/server/auth/sign-up";
+import { closeOwnerPool, purgeOrganisations } from "../helpers/owner";
 
 const tag = `flow${Date.now()}`;
 const PASSWORD = "a-long-test-password";
@@ -32,17 +33,10 @@ beforeEach(() => {
 });
 
 afterAll(async () => {
-  const rows = await db.select({ id: users.id }).from(users).where(like(users.email, `${tag}-%`));
-  const userIds = rows.map((r) => r.id);
-  if (userIds.length) {
-    await db.delete(sessions).where(inArray(sessions.userId, userIds));
-    await db.delete(passwordResetTokens).where(inArray(passwordResetTokens.userId, userIds));
-    await db.delete(users).where(inArray(users.id, userIds));
-  }
-  for (const id of orgIds) {
-    await withTenant(id, (tx) => tx.delete(donors));
-    await db.delete(organizations).where(eq(organizations.id, id));
-  }
+  // Sign-ins write audit entries, which the app role cannot delete: clean up as the owner.
+  const rows = await db.select({ organizationId: users.organizationId }).from(users).where(like(users.email, `${tag}-%`));
+  await purgeOrganisations([...new Set([...orgIds, ...rows.map((r) => r.organizationId)])]);
+  await closeOwnerPool();
   await pool.end();
 });
 

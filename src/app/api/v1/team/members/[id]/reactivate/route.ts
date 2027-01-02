@@ -9,6 +9,6 @@ type Ctx = { params: Promise<{ id: string }> };
 export const POST = withErrorHandling<Ctx>(async (_req, ctx) => {
   const user = await requirePermission("team.deactivate");
   const userId = parseId((await ctx.params).id, "Team member");
-  const member = await reactivateUser({ organizationId: user.organizationId, userId });
+  const member = await reactivateUser({ organizationId: user.organizationId, userId, actorId: user.id });
   return Response.json({ member });
 });
