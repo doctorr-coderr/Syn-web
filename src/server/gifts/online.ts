@@ -8,10 +8,11 @@ import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/client";
 import { campaigns, gifts, organizations } from "../db/schema";
-import { withTenant } from "../db/tenant";
+import { withTenant, type Tx } from "../db/tenant";
 import { quote } from "../fees";
 import { ConflictError, InvalidError, NotFoundError } from "../http/errors";
 import { getPaymentProvider } from "../payments";
+import { requireFeature } from "../tiers/features";
 import type { PaymentProvider } from "../payments";
 
 export const MIN_GIFT_CENTS = 100; // $1
@@ -26,6 +27,8 @@ export const startCheckoutSchema = z.object({
     .min(MIN_GIFT_CENTS, { error: "The smallest gift is $1" })
     .max(MAX_GIFT_CENTS, { error: "The largest online gift is $50,000" }),
   coverFees: z.boolean().default(false),
+  // Phase 7: "month" and "year" make it a recurring gift (a Plus feature).
+  frequency: z.enum(["once", "month", "year"], { error: "Choose once, monthly or yearly" }).default("once"),
   email: z
     .string()
     .trim()
@@ -38,6 +41,34 @@ export const startCheckoutSchema = z.object({
 export type StartCheckoutInput = z.input<typeof startCheckoutSchema>;
 
 /**
+ * The checks every online gift needs, one-time or recurring: the campaign belongs to the organisation and is published,
+ * the organisation can take payments, and covering fees is only offered where the campaign allows it.
+ */
+async function assertCanTakeGift(tx: Tx, orgId: string, campaignId: string, coverFees: boolean): Promise<void> {
+  const [campaign] = await tx
+    .select()
+    .from(campaigns)
+    .where(and(eq(campaigns.id, campaignId), eq(campaigns.organizationId, orgId), eq(campaigns.status, "published")))
+    .limit(1);
+  if (!campaign) throw new NotFoundError("Campaign not found");
+
+  const [org] = await tx
+    .select({ acct: organizations.stripeAccountId, enabled: organizations.stripeChargesEnabled })
+    .from(organizations)
+    .where(eq(organizations.id, orgId))
+    .limit(1);
+  if (!org?.acct || !org.enabled) {
+    throw new ConflictError("This organisation cannot accept online gifts yet");
+  }
+
+  if (coverFees && !campaign.allowCoverFees) {
+    throw new InvalidError("This campaign does not offer covering the fees", {
+      coverFees: "This campaign does not offer covering the fees",
+    });
+  }
+}
+
+/**
  * Create the pending gift. Everything is checked against the organisation: the campaign must belong
  * to it and be published, and the organisation must be able to take payments. The database does not
  * check that a gift's campaign belongs to the gift's organisation, so this code does (and a test proves it).
@@ -48,27 +79,7 @@ export async function createPendingGift(
   input: { amountCents: number; coverFees: boolean },
 ): Promise<Gift> {
   return withTenant(orgId, async (tx) => {
-    const [campaign] = await tx
-      .select()
-      .from(campaigns)
-      .where(and(eq(campaigns.id, campaignId), eq(campaigns.organizationId, orgId), eq(campaigns.status, "published")))
-      .limit(1);
-    if (!campaign) throw new NotFoundError("Campaign not found");
-
-    const [org] = await tx
-      .select({ acct: organizations.stripeAccountId, enabled: organizations.stripeChargesEnabled })
-      .from(organizations)
-      .where(eq(organizations.id, orgId))
-      .limit(1);
-    if (!org?.acct || !org.enabled) {
-      throw new ConflictError("This organisation cannot accept online gifts yet");
-    }
-
-    if (input.coverFees && !campaign.allowCoverFees) {
-      throw new InvalidError("This campaign does not offer covering the fees", {
-        coverFees: "This campaign does not offer covering the fees",
-      });
-    }
+    await assertCanTakeGift(tx, orgId, campaignId, input.coverFees);
 
     const q = quote(input.amountCents, input.coverFees); // the only source of fee numbers
     const [gift] = await tx
@@ -125,10 +136,12 @@ export async function startPublicCheckout(
   rawInput: StartCheckoutInput | unknown,
   provider: PaymentProvider = getPaymentProvider(),
   appUrl = process.env.APP_URL ?? "http://localhost:3000",
-): Promise<{ url: string; giftId: string }> {
+): Promise<{ url: string; giftId: string | null }> {
   const input = startCheckoutSchema.parse(rawInput);
   const target = await findCheckoutTarget(slug);
   if (!target) throw new NotFoundError("Campaign not found"); // unknown, draft and archived look the same
+
+  if (input.frequency !== "once") return startRecurringCheckout(slug, target, input, input.frequency, provider, appUrl);
 
   const gift = await createPendingGift(target.orgId, target.campaignId, input);
 
@@ -161,6 +174,44 @@ export async function startPublicCheckout(
       .where(and(eq(gifts.id, gift.id), eq(gifts.organizationId, target.orgId))),
   );
   return { url: session.url, giftId: gift.id };
+}
+
+/**
+ * A monthly or yearly gift (Plus). No pending gift is made: Stripe takes the first payment on its own page, and each payment
+ * becomes a gift when its invoice.paid webhook arrives. The donor comes back to a page that says the gift is set up.
+ */
+async function startRecurringCheckout(
+  slug: string,
+  target: NonNullable<Awaited<ReturnType<typeof findCheckoutTarget>>>,
+  input: z.output<typeof startCheckoutSchema>,
+  interval: "month" | "year",
+  provider: PaymentProvider,
+  appUrl: string,
+): Promise<{ url: string; giftId: null }> {
+  await requireFeature(target.orgId, "recurring");
+  await withTenant(target.orgId, (tx) => assertCanTakeGift(tx, target.orgId, target.campaignId, input.coverFees));
+  const q = quote(input.amountCents, input.coverFees);
+  try {
+    const session = await provider.createCheckout({
+      organizationId: target.orgId,
+      stripeAccountId: target.acct!, // assertCanTakeGift refused organisations without one
+      chargeCents: q.charge,
+      applicationFeeCents: q.platform,
+      currency: "usd",
+      description: `${interval === "month" ? "Monthly" : "Yearly"} gift to ${target.orgName}: ${target.title}`,
+      successUrl: `${appUrl}/c/${slug}/thanks?recurring=1`,
+      cancelUrl: `${appUrl}/c/${slug}`,
+      donorEmail: input.email,
+      recurring: { interval },
+      campaignId: target.campaignId,
+      giftAmountCents: input.amountCents,
+      coverFees: input.coverFees,
+    });
+    return { url: session.url, giftId: null };
+  } catch (e) {
+    console.error("Recurring checkout could not be created:", e instanceof Error ? e.name : typeof e);
+    throw new Error("Could not start checkout");
+  }
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

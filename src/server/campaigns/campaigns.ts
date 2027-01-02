@@ -6,6 +6,7 @@
 // Postgres combines policies with "or", so inside withTenant(A) a plain select ALSO returns other
 // organisations' published campaigns. That is why every staff query below filters by organization_id
 // in code. Do not remove those filters.
+import { hasFeature } from "../tiers/features";
 import { randomBytes } from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "../db/client";
@@ -31,6 +32,8 @@ export type PublicCampaign = {
   suggestedAmountsCents: number[];
   allowCoverFees: boolean;
   organizationName: string;
+  /** Phase 7: the organisation's plan includes recurring gifts, so the form may offer monthly and yearly. */
+  recurringEnabled: boolean;
 };
 
 export type CampaignProgress = { raisedCents: number; goalCents: number; donorCount: number };
@@ -159,13 +162,15 @@ export async function getPublishedCampaignBySlug(slug: string): Promise<PublicCa
     .select({
       id: campaigns.id, slug: campaigns.slug, title: campaigns.title, story: campaigns.story,
       goalCents: campaigns.goalCents, suggestedAmountsCents: campaigns.suggestedAmountsCents,
-      allowCoverFees: campaigns.allowCoverFees, organizationName: organizations.name,
+      allowCoverFees: campaigns.allowCoverFees, organizationName: organizations.name, tier: organizations.tier,
     })
     .from(campaigns)
     .innerJoin(organizations, eq(organizations.id, campaigns.organizationId))
     .where(and(eq(campaigns.slug, slug), eq(campaigns.status, "published")))
     .limit(1);
-  return row ?? null;
+  if (!row) return null;
+  const { tier, ...rest } = row;
+  return { ...rest, recurringEnabled: hasFeature(tier, "recurring") };
 }
 
 /**

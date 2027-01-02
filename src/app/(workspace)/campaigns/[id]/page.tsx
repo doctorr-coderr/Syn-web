@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import CampaignActions from "@/components/campaigns/CampaignActions";
+import SharePanel from "@/components/campaigns/SharePanel";
 import CampaignForm from "@/components/campaigns/CampaignForm";
 import StatusBadge from "@/components/campaigns/StatusBadge";
 import { requirePageUser } from "@/server/auth/page";
@@ -30,6 +31,7 @@ async function EditCampaign({ params }: { params: Promise<{ id: string }> }) {
         )}
       </div>
       <CampaignActions id={campaign.id} status={campaign.status} />
+      {campaign.status === "published" && <SharePanel slug={campaign.slug} />}
       <CampaignForm
         // a new key after each save makes the boxes show what was really stored
         key={campaign.updatedAt.toISOString()}

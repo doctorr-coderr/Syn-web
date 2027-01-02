@@ -7,7 +7,8 @@
 //   Track A (Webhooks) implements parseWebhook, getProcessingFee and the event handling.
 
 export type CheckoutInput = {
-  giftId: string;
+  /** The pending gift for a one-time payment. A recurring gift has none: its gifts are made by the invoice.paid webhook. */
+  giftId?: string;
   organizationId: string;
   /** The organisation's connected Stripe account (acct_...). Direct charge on this account. */
   stripeAccountId: string;
@@ -23,6 +24,10 @@ export type CheckoutInput = {
   donorEmail?: string;
   /** Phase 7: make it a monthly or yearly gift (Stripe subscription mode) instead of a single payment. */
   recurring?: { interval: "month" | "year" };
+  /** Recurring only: written on the subscription so every later webhook can find the organisation and the amounts. */
+  campaignId?: string;
+  giftAmountCents?: number;
+  coverFees?: boolean;
 };
 
 /** Syn's own event shape. Every event carries the Stripe event id, used for the duplicate check. */
@@ -35,8 +40,11 @@ export type ProviderEvent =
   | { kind: "expired"; eventId: string; accountId: string | null; giftId: string | null; orgId: string | null;
       sessionId: string }
   | { kind: "refunded"; eventId: string; accountId: string | null; paymentIntentId: string; fullyRefunded: boolean }
-  | { kind: "recurring_paid"; eventId: string; accountId: string | null; invoiceId: string; paymentIntentId: string | null;
-      amountPaidCents: number; customer: { email: string | null; name: string | null } } // handled in Phase 7
+  // One payment of a recurring gift (Stripe invoice.paid). The details come from the subscription's metadata.
+  | { kind: "recurring_paid"; eventId: string; accountId: string | null; orgId: string | null; invoiceId: string;
+      subscriptionId: string; customerId: string | null; amountPaidCents: number; billingReason: string | null;
+      campaignId: string | null; giftAmountCents: number | null; interval: "month" | "year" | null; coverFees: boolean;
+      customer: { email: string | null; name: string | null } }
   // Phase 7 (recurring gifts). The adapter produces these; the processing is Track A's.
   | { kind: "subscription_started"; eventId: string; accountId: string | null; orgId: string | null; subscriptionId: string; customerId: string;
       sessionId: string; campaignId: string | null; amountCents: number; interval: "month" | "year"; coverFees: boolean;
@@ -53,5 +61,19 @@ export interface PaymentProvider {
   /** The real card processing fee in cents, from Stripe's balance transaction. */
   /** null when Stripe has not produced the balance transaction yet: the gift keeps its estimated fee. */
   getProcessingFee(paymentIntentId: string, stripeAccountId: string | null): Promise<number | null>;
-  refund(providerRef: string, stripeAccountId: string, amountCents?: number): Promise<void>;
+  /** The payment behind one recurring invoice: its payment intent and the real fees, as far as Stripe has them. */
+  getRecurringPaymentInfo(invoiceId: string, stripeAccountId: string | null): Promise<RecurringPaymentInfo>;
+  /** Asks Stripe to refund the whole payment, including Syn's platform fee. The same idempotencyKey never refunds twice. */
+  refund(input: RefundInput): Promise<void>;
+  /** Cancels a recurring gift at Stripe (effective at once). */
+  cancelSubscription(subscriptionId: string, stripeAccountId: string): Promise<void>;
 }
+
+export type RefundInput = { paymentIntentId: string; stripeAccountId: string; idempotencyKey: string; giftId: string };
+export type RecurringPaymentInfo = {
+  paymentIntentId: string | null;
+  /** Stripe's card fee, or null when the balance transaction is not ready (the estimate is kept). */
+  processingFeeCents: number | null;
+  /** Syn's cut as Stripe actually took it (the charge's application fee), or null when unknown. */
+  platformFeeCents: number | null;
+};

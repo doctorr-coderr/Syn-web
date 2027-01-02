@@ -6,19 +6,10 @@
 // succeeds they can lag by up to 60 seconds (accepted for this release). The cached function only returns data (a campaign or null); notFound() is called
 // outside it, and the slug is read from `params` outside it and passed in as an argument.
 import type { Metadata } from "next";
-import { cacheLife, cacheTag } from "next/cache";
 import { notFound } from "next/navigation";
-import { campaignTag } from "@/server/campaigns/cache";
-import { getPublicCampaignView } from "@/server/campaigns/campaigns";
+import { getCampaignCached } from "@/server/campaigns/cached";
 import DonateForm from "@/components/public/DonateForm";
 import { formatCents } from "@/lib/money";
-
-async function getCampaignCached(slug: string) {
-  "use cache";
-  cacheLife({ revalidate: 60 });
-  cacheTag(campaignTag(slug));
-  return getPublicCampaignView(slug);
-}
 
 // One sample address that is not a valid slug (so it never touches the database). It lets Next.js
 // treat `params` as known at build time, which means the lookup below happens BEFORE any HTML is
@@ -77,7 +68,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ slug:
       <div className="whitespace-pre-line text-base leading-relaxed">{campaign.story}</div>
 
       <section aria-label="Give" className="rounded-lg border border-lavender p-4">
-        <DonateForm slug={campaign.slug} suggestedAmountsCents={campaign.suggestedAmountsCents} allowCoverFees={campaign.allowCoverFees} />
+        <DonateForm slug={campaign.slug} suggestedAmountsCents={campaign.suggestedAmountsCents} allowCoverFees={campaign.allowCoverFees} recurringEnabled={campaign.recurringEnabled} />
       </section>
     </main>
   );

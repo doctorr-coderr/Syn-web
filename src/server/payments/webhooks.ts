@@ -17,7 +17,10 @@ import { applyTransition } from "../gifts/status";
 import { enqueueJob } from "../jobs/queue";
 import { triggerJobs } from "../jobs/trigger";
 import { refreshPublicPage } from "../campaigns/cache";
-import { getPaymentProvider, type ProviderEvent } from "./index";
+import {
+  handleRecurringPaid, handleRecurringPaymentFailed, handleSubscriptionCanceled, handleSubscriptionStarted,
+} from "../subscriptions";
+import { getPaymentProvider, type ProviderEvent, type RecurringPaymentInfo } from "./index";
 
 export type WebhookResult = "processed" | "duplicate" | "noted";
 
@@ -56,7 +59,6 @@ export async function processProviderEvent(event: ProviderEvent): Promise<Webhoo
   if (seen) return "duplicate";
 
   if (event.kind === "ignored") return recordOnly(event, event.type, "not handled in this release");
-  if (event.kind === "recurring_paid") return recordOnly(event, "invoice.paid", "recurring gifts arrive in Phase 7");
 
   const org = await resolveOrg(event);
   if ("note" in org) return recordOnly(event, typeOf(event), org.note);
@@ -67,13 +69,17 @@ export async function processProviderEvent(event: ProviderEvent): Promise<Webhoo
     processingFee = await getPaymentProvider().getProcessingFee(event.paymentIntentId, event.accountId);
   }
 
+  // Recurring payments: the payment intent and its real fees, also before the transaction.
+  let recurringInfo: RecurringPaymentInfo = { paymentIntentId: null, processingFeeCents: null, platformFeeCents: null };
+  if (event.kind === "recurring_paid") recurringInfo = await getPaymentProvider().getRecurringPaymentInfo(event.invoiceId, event.accountId);
+
   const outcome = await withTenant(org.orgId, async (tx) => {
     const [inserted] = await tx
       .insert(stripeEvents).values({ eventId: event.eventId, type: typeOf(event) })
       .onConflictDoNothing().returning({ id: stripeEvents.id });
     if (!inserted) return { result: "duplicate" as const, effects: undefined }; // another copy of this event won the race
 
-    const handled = await applyEvent(tx, org.orgId, event, processingFee);
+    const handled = await applyEvent(tx, org.orgId, event, processingFee, recurringInfo);
     await tx.update(stripeEvents).set({ processedAt: new Date(), note: handled.note ?? null }).where(eq(stripeEvents.id, inserted.id));
     return { result: handled.note ? ("noted" as const) : ("processed" as const), effects: handled.effects };
   });
@@ -97,12 +103,16 @@ async function slugOf(tx: Tx, orgId: string, campaignId: string | null): Promise
   return c ? [c.slug] : [];
 }
 
-async function applyEvent(tx: Tx, orgId: string, event: ProviderEvent, processingFee: number | null): Promise<Handled> {
+async function applyEvent(tx: Tx, orgId: string, event: ProviderEvent, processingFee: number | null, recurringInfo: RecurringPaymentInfo): Promise<Handled> {
   switch (event.kind) {
     case "paid": return handlePaid(tx, orgId, event, processingFee);
     case "expired": return handleSimple(tx, orgId, event.eventId, event.giftId, null, "expired");
     case "failed": return handleSimple(tx, orgId, event.eventId, event.giftId, event.paymentIntentId, "failed");
     case "refunded": return handleRefunded(tx, orgId, event);
+    case "subscription_started": return handleSubscriptionStarted(tx, orgId, event);
+    case "recurring_paid": return handleRecurringPaid(tx, orgId, event, recurringInfo);
+    case "recurring_payment_failed": return handleRecurringPaymentFailed(tx, orgId, event);
+    case "subscription_canceled": return handleSubscriptionCanceled(tx, orgId, event);
     case "account_updated": {
       return (await applyAccountUpdate(tx, orgId, event.accountId, event.chargesEnabled)) ? {} : { note: "organisation not found for this account" };
     }

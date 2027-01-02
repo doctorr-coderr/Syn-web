@@ -55,6 +55,7 @@ async function GiftList({ searchParams }: { searchParams: SearchParams }) {
           </div>
           <button type="submit" className="rounded-md border border-navy px-4 py-2 font-semibold text-navy hover:bg-lavender">Filter</button>
         </form>
+        <Link href="/gifts/recurring" className="text-sm text-brand underline">Recurring gifts</Link>
         {canRecord && (
           <Link href="/gifts/new" className="rounded-md bg-navy px-4 py-2 font-semibold text-white hover:opacity-90">Record offline gift</Link>
         )}
