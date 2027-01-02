@@ -35,6 +35,14 @@ export const AUDIT_ACTIONS = [
   "auth.sign_out",
   "team.reactivated",
   "team.invitation_revoked",
+  "message.sent", // a batch of messages was queued for sending
+  "message.template_saved",
+  "event.created",
+  "event.published",
+  "event.cancelled",
+  "event.registered",
+  "event.checked_in",
+  "donor.unsubscribed",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -43,7 +51,7 @@ export type AuditEntry = {
   /** The signed-in user, or null when the system acted (a webhook, a background job). */
   actorUserId: string | null;
   action: AuditAction;
-  entityType: "gift" | "campaign" | "receipt" | "user" | "invitation" | "import" | "organization" | "subscription" | "api_key" | "domain";
+  entityType: "gift" | "campaign" | "receipt" | "user" | "invitation" | "import" | "organization" | "subscription" | "api_key" | "domain" | "message_batch" | "message_template" | "event" | "event_registration" | "donor";
   entityId?: string | null;
   /** The values before the change. Plain JSON, never secrets (no password hashes, tokens, card data). */
   before?: Record<string, unknown> | null;

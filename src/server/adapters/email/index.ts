@@ -3,7 +3,11 @@
 import nodemailer, { type Transporter } from "nodemailer";
 
 export type EmailAttachment = { filename: string; content: Buffer; contentType: string };
-export type EmailMessage = { to: string; subject: string; text: string; attachments?: EmailAttachment[] };
+export type EmailMessage = {
+  to: string; subject: string; text: string; attachments?: EmailAttachment[];
+  /** Extra mail headers, for example List-Unsubscribe on marketing email. */
+  headers?: Record<string, string>;
+};
 
 export interface EmailSender {
   send(message: EmailMessage): Promise<void>;
@@ -13,8 +17,9 @@ export interface EmailSender {
 export class ConsoleEmailSender implements EmailSender {
   async send(message: EmailMessage): Promise<void> {
     const files = (message.attachments ?? []).map((a) => `${a.filename} (${a.content.length} bytes)`);
+    const headers = Object.entries(message.headers ?? {}).map(([k, v]) => `${k}: ${v}\n`).join("");
     console.log(
-      `\n--- email to ${message.to} ---\nSubject: ${message.subject}\n\n${message.text}\n` +
+      `\n--- email to ${message.to} ---\nSubject: ${message.subject}\n${headers}\n${message.text}\n` +
         (files.length ? `\nAttachments: ${files.join(", ")}\n` : "") +
         "---\n",
     );
@@ -33,6 +38,7 @@ export class SmtpEmailSender implements EmailSender {
       to: message.to,
       subject: message.subject,
       text: message.text,
+      headers: message.headers,
       attachments: message.attachments?.map((a) => ({ filename: a.filename, content: a.content, contentType: a.contentType })),
     });
   }

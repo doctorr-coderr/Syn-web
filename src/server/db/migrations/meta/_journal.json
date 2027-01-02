@@ -113,6 +113,20 @@
       "when": 1798611208599,
       "tag": "0015_rls_p7",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798889130580,
+      "tag": "0016_p8_messaging_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798889134246,
+      "tag": "0017_rls_p8",
+      "breakpoints": true
     }
   ]
 }

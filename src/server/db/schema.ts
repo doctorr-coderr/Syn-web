@@ -409,3 +409,138 @@ export const customDomains = pgTable("custom_domains", {
   verifiedAt: timestamp("verified_at", { withTimezone: true }),
   createdAt: createdAt(),
 }, (t) => [check("custom_domains_hostname_lower", sql`${t.hostname} = lower(${t.hostname})`)]);
+
+// ---------- messaging and events (Phase 8) ----------
+export const messageChannels = ["email", "sms"] as const;
+export const batchStatuses = ["queued", "sending", "done", "failed"] as const;
+export const recipientStatuses = ["pending", "sent", "failed", "skipped", "simulated"] as const;
+export const eventStatuses = ["draft", "published", "cancelled"] as const;
+export const registrationStatuses = ["registered", "cancelled"] as const;
+
+export const messageTemplates = pgTable(
+  "message_templates",
+  {
+    id: id(),
+    organizationId: uuid("organization_id").notNull().references(() => organizations.id),
+    name: text("name").notNull(),
+    subject: text("subject").notNull(),
+    body: text("body").notNull(),
+    createdBy: uuid("created_by").references(() => users.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("message_templates_org_lower_name_uniq").on(t.organizationId, sql`lower(${t.name})`)],
+);
+
+// One send of one message to one audience. subject and body are a COPY taken at send time, so editing
+// or deleting the template later never changes what the history says was sent.
+export const messageBatches = pgTable(
+  "message_batches",
+  {
+    id: id(),
+    organizationId: uuid("organization_id").notNull().references(() => organizations.id),
+    templateId: uuid("template_id").references(() => messageTemplates.id),
+    channel: text("channel", { enum: messageChannels }).notNull().default("email"),
+    subject: text("subject").notNull(),
+    body: text("body").notNull(),
+    // The filter the sender chose, for the history screen: { all: true } | { tag, campaignId, givenInLastDays }
+    audience: jsonb("audience").notNull().default({}),
+    status: text("status", { enum: batchStatuses }).notNull().default("queued"),
+    recipientCount: integer("recipient_count").notNull().default(0),
+    sentCount: integer("sent_count").notNull().default(0),
+    failedCount: integer("failed_count").notNull().default(0),
+    skippedCount: integer("skipped_count").notNull().default(0),
+    createdBy: uuid("created_by").references(() => users.id),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("message_batches_org_created_idx").on(t.organizationId, t.createdAt)],
+);
+
+// One row per person per batch. The unique pair makes "send twice" impossible to record twice.
+export const messageRecipients = pgTable(
+  "message_recipients",
+  {
+    id: id(),
+    organizationId: uuid("organization_id").notNull().references(() => organizations.id),
+    batchId: uuid("batch_id").notNull().references(() => messageBatches.id),
+    donorId: uuid("donor_id").notNull().references(() => donors.id),
+    // The address (or number) at the time of sending.
+    address: text("address").notNull(),
+    status: text("status", { enum: recipientStatuses }).notNull().default("pending"),
+    // A short reason for failed or skipped ("no longer consents", "SMTP refused"). Never a stack trace.
+    detail: text("detail"),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("message_recipients_batch_donor_uniq").on(t.batchId, t.donorId),
+    index("message_recipients_batch_status_idx").on(t.batchId, t.status),
+  ],
+);
+
+// The secret behind an unsubscribe link. Only the SHA-256 hash is stored; the raw token exists only in the email.
+export const unsubscribeTokens = pgTable(
+  "unsubscribe_tokens",
+  {
+    id: id(),
+    organizationId: uuid("organization_id").notNull().references(() => organizations.id),
+    donorId: uuid("donor_id").notNull().references(() => donors.id),
+    tokenHash: text("token_hash").notNull().unique(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("unsubscribe_tokens_donor_idx").on(t.donorId)],
+);
+
+export const events = pgTable(
+  "events",
+  {
+    id: id(),
+    organizationId: uuid("organization_id").notNull().references(() => organizations.id),
+    // Unique across the whole system: it is the public address /e/<slug>.
+    slug: text("slug").notNull().unique(),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    location: text("location").notNull().default(""),
+    // Null means no limit. Counts registered seats including each registration's guests.
+    capacity: integer("capacity"),
+    status: text("status", { enum: eventStatuses }).notNull().default("draft"),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    createdBy: uuid("created_by").references(() => users.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("events_org_starts_idx").on(t.organizationId, t.startsAt),
+    check("events_capacity_positive", sql`${t.capacity} is null or ${t.capacity} > 0`),
+  ],
+);
+
+export const eventRegistrations = pgTable(
+  "event_registrations",
+  {
+    id: id(),
+    organizationId: uuid("organization_id").notNull().references(() => organizations.id),
+    eventId: uuid("event_id").notNull().references(() => events.id),
+    name: text("name").notNull(),
+    email: text("email").notNull(),
+    // The person plus the people they bring: 1 to 5 seats.
+    guests: integer("guests").notNull().default(1),
+    // Only the hash of the ticket token is stored. The raw token is in the ticket link and the QR code.
+    ticketTokenHash: text("ticket_token_hash").notNull().unique(),
+    status: text("status", { enum: registrationStatuses }).notNull().default("registered"),
+    checkedInAt: timestamp("checked_in_at", { withTimezone: true }),
+    checkedInBy: uuid("checked_in_by").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    // The same email cannot hold two live registrations for one event.
+    uniqueIndex("event_registrations_event_email_uniq").on(t.eventId, sql`lower(${t.email})`).where(sql`${t.status} = 'registered'`),
+    index("event_registrations_org_event_idx").on(t.organizationId, t.eventId),
+    check("event_registrations_guests_range", sql`${t.guests} between 1 and 5`),
+  ],
+);
