@@ -3,7 +3,7 @@
 import { jobs } from "../db/schema";
 import type { Tx } from "../db/tenant";
 
-export type JobType = "issue_receipt";
+export type JobType = "issue_receipt" | "send_message_batch" | "send_event_confirmation";
 
 /**
  * @param dedupeKey makes the call safe to repeat: a second job with the same key is ignored.

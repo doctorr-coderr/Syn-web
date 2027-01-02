@@ -10,13 +10,14 @@ import { z } from "zod";
 import { db } from "../db/client";
 import { getReceiptPanelData, issueReceipt } from "../receipts/receipts";
 import { sendReceiptEmail } from "../receipts/send";
+import { eventJobHandlers } from "../events/jobs";
+import { messagingJobHandlers } from "../messaging/jobs";
+import type { ClaimedJob, Outcome } from "./types";
 
 const BATCH_SIZE = 20;
 const RETRY_DELAYS_MINUTES = [1, 5, 15, 60];
 const STUCK_AFTER_MINUTES = 10;
 
-type ClaimedJob = { id: string; type: string; organizationId: string | null; payload: unknown; attempts: number; maxAttempts: number };
-type Outcome = { note?: string };
 
 const issueReceiptPayload = z.object({ giftId: z.uuid() });
 
@@ -38,8 +39,12 @@ async function handleIssueReceipt(job: ClaimedJob): Promise<Outcome> {
   return {};
 }
 
+// Phase 8: each track registers its own job types in its own file (messaging/jobs.ts, events/jobs.ts),
+// so neither has to edit this one.
 const HANDLERS: Record<string, (job: ClaimedJob) => Promise<Outcome>> = {
   issue_receipt: handleIssueReceipt,
+  ...messagingJobHandlers,
+  ...eventJobHandlers,
 };
 
 async function claimDueJobs(onlyOrganizations: string[] | null): Promise<ClaimedJob[]> {

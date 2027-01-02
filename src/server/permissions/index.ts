@@ -24,6 +24,9 @@ export const ACTIONS = [
   "recurring.manage", // cancel a donor's recurring gift (admin, finance)
   "domain.manage", // add, verify and remove the custom domain (admin)
   "api_key.manage", // create and revoke API keys (admin)
+  "message.send", // write and send messages to donors (admin, fundraiser)
+  "event.manage", // create, publish and cancel events, see the guest list (admin, fundraiser)
+  "event.checkin", // check guests in at the door (admin, fundraiser, finance)
   "settings.edit",
   "billing.manage",
 ] as const;
@@ -41,12 +44,14 @@ const ROLE_ACTIONS: Record<Role, readonly Action[]> = {
     "receipt.issue",
     "import.run",
     "recurring.manage",
+    "event.checkin",
     "report.view",
   ],
   fundraiser: [
     "donor.view", "donor.edit",
     "campaign.view", "campaign.edit",
     "gift.view", "gift.record_offline",
+    "message.send", "event.manage", "event.checkin",
     "report.view",
   ],
   viewer: ["donor.view", "campaign.view", "gift.view", "report.view"],

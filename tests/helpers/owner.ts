@@ -11,6 +11,12 @@ export async function purgeOrganisations(orgIds: string[]): Promise<void> {
   const p = owner();
   const steps = [
     "delete from audit_log where organization_id = any($1)",
+    "delete from message_recipients where organization_id = any($1)",
+    "delete from unsubscribe_tokens where organization_id = any($1)",
+    "delete from message_batches where organization_id = any($1)",
+    "delete from message_templates where organization_id = any($1)",
+    "delete from event_registrations where organization_id = any($1)",
+    "delete from events where organization_id = any($1)",
     "delete from receipts where organization_id = any($1)",
     "delete from receipt_counters where organization_id = any($1)",
     "delete from jobs where organization_id = any($1)",
